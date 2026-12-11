@@ -1,0 +1,11 @@
+# Cargo build artifacts
+/target/
+
+# Local SQLite databases generated during testing
+*.db
+*.sqlite
+*.sqlite3
+
+# macOS & editor backup files
+.DS_Store
+**/*.rs.bk
