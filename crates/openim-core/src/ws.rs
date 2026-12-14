@@ -3,12 +3,16 @@ use base64::engine::general_purpose::STANDARD;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::SinkExt; // 调用 write.send(...) 必须导入这个 trait
 use futures_util::StreamExt;
-use openim_protocol::openim::sdkws::{MsgData, PushMessages, UserSendMsgResp};
+use openim_protocol::openim::sdkws::{
+    GetMaxSeqReq, GetMaxSeqResp, MsgData, PullMessageBySeqsReq, PullMessageBySeqsResp,
+    PushMessages, SeqRange, UserSendMsgResp,
+};
 use prost::Message as ProstMessage; // 起别名，避免和下面的 WsMessage 重名
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -112,41 +116,95 @@ pub async fn connect(
     println!("Connected! HTTP status: {}", resp.status());
 
     // 拆分为写端(Sink)和读端(Stream)
-    let (mut write, mut read) = ws_stream.split();
+    let (write, read) = ws_stream.split();
+    let mut initial_stream = Some((write, read));
+    let url_for_reconn = url.clone();
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
     let pending_for_read = Arc::clone(&pending);
-
-    // 在后台异步任务中持续读取服务端推送
-    tokio::spawn(async move {
-        while let Some(msg) = read.next().await {
-            match msg {
-                // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
-                Ok(WsMessage::Binary(bytes)) => {
-                    handle_binary_msg(&bytes, &pending_for_read);
-                }
-                Ok(m) => println!("Received: {m:?}"),
-                Err(e) => {
-                    eprintln!("WebSocket read error: {e}");
-                    break;
-                }
-            }
-        }
-        println!("WebSocket read loop ended");
-    });
-
     // 新增：写循环（通过 mpsc 通道接收要发的 JSON 字符串）
     let (tx, mut rx) = mpsc::channel::<String>(32);
+
     tokio::spawn(async move {
-        while let Some(text) = rx.recv().await {
-            // openim-msggateway 仅支持通过 Binary 帧接收业务请求，不支持 Text 帧
-            if let Err(e) = write
-                .send(WsMessage::Binary(text.into_bytes().into()))
-                .await
-            {
-                eprintln!("WebSocket write error: {e}");
-                break;
+        let mut backoff = Duration::from_secs(1);
+
+        'outer: loop {
+            // 1. 优先使用首次连接好的流；如果是断线重连，则重新拨号
+            let (mut write, mut read) = match initial_stream.take() {
+                Some(pair) => pair,
+                None => {
+                    println!("Reconnecting in {:?}...", backoff);
+                    tokio::time::sleep(backoff).await;
+                    match connect_async(&url_for_reconn).await {
+                        Ok((stream, _)) => {
+                            println!("Reconnected!");
+                            backoff = Duration::from_secs(1); // 成功后重置退避时间
+                            stream.split()
+                        }
+                        Err(e) => {
+                            eprintln!("Reconnect failed: {e}");
+                            backoff = (backoff * 2).min(Duration::from_secs(30));
+                            continue 'outer;
+                        }
+                    }
+                }
+            };
+
+            let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
+            // interval 创建后会立刻触发第 0 秒的 tick，先消耗掉它，避免刚连上就发 Ping
+            ping_interval.tick().await;
+
+            // 2. 内层单连接事件循环
+            loop {
+                tokio::select! {
+                    // 分支 1：接收服务端推送或回包
+                    msg = read.next() => {
+                        match msg {
+                            // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
+                            Some(Ok(WsMessage::Binary(bytes))) => {
+                                handle_binary_msg(&bytes, &pending_for_read);
+                            }
+                            Some(Ok(WsMessage::Pong(_))) => {
+                                println!("Recv Pong");
+                            }
+                            Some(Ok(m)) => println!("Received: {m:?}"),
+                            Some(Err(e)) => {
+                                eprintln!("WebSocket read error: {e}");
+                                break;
+                            }
+                            None => {
+                                println!("WebSocket closed by server");
+                                break;
+                            }
+                        }
+                    }
+                    // 分支 2：接收业务层要发送的 JSON
+                    text = rx.recv() => {
+                        match text {
+                            Some(t) => {
+                                if let Err(e) = write.send(WsMessage::Binary(t.into_bytes().into())).await {
+                                    eprintln!("WebSocket write error: {e}");
+                                    break;
+                                }
+                            }
+                            None => {
+                                println!("WsClient dropped, exiting loop");
+                                break 'outer; // <--- 这里必须加上 'outer！
+                            }
+                        }
+                    }
+                    // 分支 3：每 20 秒发一次 Ping 心跳
+                    _ = ping_interval.tick() => {
+                        println!("Sending Ping...");
+                        if let Err(e) = write.send(WsMessage::Ping(Default::default())).await {
+                            eprintln!("WebSocket ping error: {e}");
+                            break;
+                        }
+                    }
+                }
             }
+            // 3. 连接已断开：清理未完成的 pending，准备下一轮重连
+            pending_for_read.lock().unwrap().clear();
         }
     });
 
@@ -223,14 +281,68 @@ fn handle_binary_msg(bytes: &[u8], pending: &PendingMap) {
     }
 }
 
+static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
+
 impl WsClient {
+    /// 通用 WebSocket RPC 请求：打包 GeneralWsReq -> oneshot 等待回包 -> Base64 解码出 Protobuf 字节
+    async fn send_ws_request(&self, req_identifier: i32, pb_bytes: Vec<u8>) -> Result<Vec<u8>> {
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
+        let msg_incr = format!("rust_{now_ms}_{seq}");
+
+        let req = GeneralWsReq {
+            req_identifier,
+            token: self.token.clone(),
+            send_id: self.user_id.clone(),
+            operation_id: format!("op_{now_ms}_{seq}"),
+            msg_incr: msg_incr.clone(),
+            data: STANDARD.encode(pb_bytes),
+        };
+
+        let json = serde_json::to_string(&req)?;
+
+        // 1. 先在 pending 表登记一次性通道（必须在发送前登记）
+        let (resp_tx, resp_rx) = oneshot::channel();
+        self.pending
+            .lock()
+            .unwrap()
+            .insert(msg_incr.clone(), resp_tx);
+
+        // 2. 发送请求；发送失败时清理残留条目
+        if let Err(e) = self.tx.send(json).await {
+            self.pending.lock().unwrap().remove(&msg_incr);
+            return Err(e.into());
+        }
+
+        // 3. 等待回包（最多等 10 秒）
+        let resp = match tokio::time::timeout(Duration::from_secs(10), resp_rx).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(_)) => {
+                self.pending.lock().unwrap().remove(&msg_incr);
+                anyhow::bail!("ws response channel closed");
+            }
+            Err(_) => {
+                self.pending.lock().unwrap().remove(&msg_incr);
+                anyhow::bail!("wait ws response timeout");
+            }
+        };
+
+        if resp.err_code != 0 {
+            anyhow::bail!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
+        }
+        if resp.data.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        Ok(STANDARD.decode(&resp.data)?)
+    }
+
     /// 发送单聊文本消息（WSSendMsg = 1003）
     pub async fn send_text_message(&self, recv_id: &str, text: &str) -> Result<UserSendMsgResp> {
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_millis() as i64;
         let client_msg_id = format!("rust_{now_ms}");
-        let msg_incr = client_msg_id.clone();
 
         // 1. 构造内层 Protobuf MsgData
         let msg = MsgData {
@@ -247,49 +359,29 @@ impl WsClient {
             ..Default::default()
         };
 
-        // 2. 编码成 Protobuf 字节，再 Base64 塞进外层 GeneralWsReq
-        let req = GeneralWsReq {
-            req_identifier: 1003, // 服务端 WSSendMsg
-            token: self.token.clone(),
-            send_id: self.user_id.clone(),
-            operation_id: format!("op_{now_ms}"),
-            msg_incr: msg_incr.clone(),
-            data: STANDARD.encode(msg.encode_to_vec()),
+        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
+        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
+    }
+
+    /// 查询当前用户在服务端所有会话的最新 seq（WSGetNewestSeq = 1001）
+    pub async fn get_newest_seq(&self) -> Result<GetMaxSeqResp> {
+        let req = GetMaxSeqReq {
+            user_id: self.user_id.clone(),
         };
+        let pb_bytes = self.send_ws_request(1001, req.encode_to_vec()).await?;
+        Ok(GetMaxSeqResp::decode(pb_bytes.as_slice())?)
+    }
 
-        let json = serde_json::to_string(&req)?;
-
-        // 3. 先在 pending 表登记一次性通道（必须在发送前登记，防止回包太快找不到）
-        let (resp_tx, resp_rx) = oneshot::channel();
-        self.pending
-            .lock()
-            .unwrap()
-            .insert(msg_incr.clone(), resp_tx);
-
-        // 4. 发送请求；发送失败时清理残留条目
-        if let Err(e) = self.tx.send(json).await {
-            self.pending.lock().unwrap().remove(&msg_incr);
-            return Err(e.into());
-        }
-
-        // 5. 等待回包（最多等 10 秒）
-        let resp = match tokio::time::timeout(Duration::from_secs(10), resp_rx).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(_)) => {
-                self.pending.lock().unwrap().remove(&msg_incr);
-                anyhow::bail!("ws response channel closed");
-            }
-            Err(_) => {
-                self.pending.lock().unwrap().remove(&msg_incr);
-                anyhow::bail!("wait ws response");
-            }
+    pub async fn pull_msg_by_seq_list(
+        &self,
+        seq_ranges: Vec<SeqRange>,
+    ) -> Result<PullMessageBySeqsResp> {
+        let req = PullMessageBySeqsReq {
+            user_id: self.user_id.clone(),
+            seq_ranges,
+            order: 0,
         };
-
-        if resp.err_code != 0 {
-            anyhow::bail!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
-        }
-        let pb_bytes = STANDARD.decode(&resp.data)?;
-        let send_resp = UserSendMsgResp::decode(pb_bytes.as_slice())?;
-        Ok(send_resp)
+        let pb_bytes = self.send_ws_request(1002, req.encode_to_vec()).await?;
+        Ok(PullMessageBySeqsResp::decode(pb_bytes.as_slice())?)
     }
 }

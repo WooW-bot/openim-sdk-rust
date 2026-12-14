@@ -1,14 +1,23 @@
+use openim_protocol::openim::sdkws::SeqRange;
 use std::time::Duration;
 
-use openim_core::ws::connect;
+use openim_core::{
+    auth::get_user_token,
+    ws::{Platform, connect},
+};
 
 #[tokio::test]
 async fn test_ws_connect() {
+    let api_addr = "http://127.0.0.1:10002";
     let ws_addr = "ws://127.0.0.1:10001";
     let user_id = "8214060752";
-    let token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJVc2VySUQiOiI4MjE0MDYwNzUyIiwiUGxhdGZvcm1JRCI6NSwiZXhwIjoxODA0NzQ1MTQyLCJpYXQiOjE3OTY5NjkxMzcsImp0aSI6ImRjYmFkNjQ0LWUwZDctNDU0Ni05OTc2LWU3ZWZhNDdkNWU1ZiJ9.hz_ht02KJomlG6OKgCiLPRLuNU7U-Xrfr75bZRgv3oU";
+    let platform = Platform::Linux; // 用 Linux(7)，避免和浏览器 Web(5) 互踢
 
-    let client = connect(ws_addr, user_id, token, openim_core::ws::Platform::Web)
+    let token = get_user_token(api_addr, "openIM123", "imAdmin", user_id, platform)
+        .await
+        .expect("get user token failed");
+
+    let client = connect(ws_addr, user_id, &token, platform)
         .await
         .expect("ws connect failed");
 
@@ -19,5 +28,42 @@ async fn test_ws_connect() {
         .expect("send text failed");
     print!("Got SendMsgResp directly: {resp:?}");
 
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    // 1. 查询服务端所有会话的最新 seq
+    let seq_resp = client
+        .get_newest_seq()
+        .await
+        .expect("get newest seq failed");
+    println!("Newest seqs: {:?}", seq_resp.max_seqs);
+
+    // 2. 把所有 max_seq > 0 的会话拼成 SeqRange 列表，批量拉取消息
+    let ranges: Vec<SeqRange> = seq_resp
+        .max_seqs
+        .iter()
+        .filter(|(_, max_seq)| **max_seq > 0)
+        .map(|(conv_id, max_seq)| SeqRange {
+            conversation_id: conv_id.clone(),
+            begin: 1,
+            end: *max_seq,
+            num: 20,
+        })
+        .collect();
+
+    if !ranges.is_empty() {
+        let pulled = client
+            .pull_msg_by_seq_list(ranges)
+            .await
+            .expect("pull msg failed");
+        for (conv_id, pull) in &pulled.msgs {
+            for m in &pull.msgs {
+                println!(
+                    "Pulled [conv={conv_id} seq={}] from={} content={}",
+                    m.seq,
+                    m.send_id,
+                    String::from_utf8_lossy(&m.content)
+                );
+            }
+        }
+    }
+
+    tokio::time::sleep(Duration::from_secs(25)).await;
 }
