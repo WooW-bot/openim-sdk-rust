@@ -1,72 +1,27 @@
-use anyhow::Result;
-use base64::engine::general_purpose::STANDARD;
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::SinkExt; // 调用 write.send(...) 必须导入这个 trait
-use futures_util::StreamExt;
-use openim_protocol::openim::sdkws::{
-    GetMaxSeqReq, GetMaxSeqResp, MsgData, PullMessageBySeqsReq, PullMessageBySeqsResp,
-    PushMessages, SeqRange, UserSendMsgResp,
-};
-use prost::Message as ProstMessage; // 起别名，避免和下面的 WsMessage 重名
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use futures_util::{SinkExt, StreamExt};
+use openim_protocol::openim::sdkws::{
+    GetMaxSeqReq, GetMaxSeqResp, MsgData, PullMessageBySeqsReq, PullMessageBySeqsResp,
+    PushMessages, SeqRange, UserSendMsgResp,
+};
+use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
+use crate::db::LocalDb;
+
+static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
+
 type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<GeneralWsResp>>>>;
-
-/// OpenIM WebSocket 长连接客户端，通过内部 mpsc 通道向后台写任务发送消息
-pub struct WsClient {
-    user_id: String,
-    token: String,
-    platform: Platform,
-    tx: mpsc::Sender<String>,
-    pending: PendingMap,
-}
-
-/// 1. 握手参数（对应服务端 UserConnContextInfo）
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WsConnArgs<'a> {
-    #[serde(rename = "userID")]
-    user_id: &'a str,
-    token: &'a str,
-    #[serde(rename = "platformID")]
-    platform_id: i32,
-    #[serde(rename = "operationID")]
-    operation_id: &'a str,
-    sdk_type: &'a str,
-}
-
-/// 2. 通用 WebSocket 请求 / 响应信封（JSON 模式）
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeneralWsReq {
-    pub req_identifier: i32,
-    pub token: String,
-    #[serde(rename = "sendID")]
-    pub send_id: String,
-    #[serde(rename = "operationID")]
-    pub operation_id: String,
-    pub msg_incr: String,
-    pub data: String, // Base64 编码后的 Protobuf 字节
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeneralWsResp {
-    pub req_identifier: i32,
-    pub err_code: i32,
-    pub err_msg: String,
-    pub msg_incr: String,
-    #[serde(rename = "operationID")]
-    pub operation_id: String,
-    pub data: String,
-}
 
 /// OpenIM 支持的客户端平台类型（对应 protocol/constant/platform_id_to_name.go）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,28 +41,50 @@ pub enum Platform {
     Bot = 12,
 }
 
-/// 3. 构造握手 URL: ws://127.0.0.1:10001/?v=<base64>
-fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -> Result<String> {
-    let args = WsConnArgs {
-        user_id,
-        token,
-        platform_id: platform as i32,
-        operation_id: "rust_sdk_init",
-        sdk_type: "js", // 关键：告诉网关使用 JsonEncoder
-    };
-    let json_bytes = serde_json::to_vec(&args)?;
-    let encoded = URL_SAFE_NO_PAD.encode(json_bytes);
-    // 确保端口与 ?v= 之间包含根路径 /，避免 HTTP 握手请求行缺少路径返回 400
-    let base = ws_addr.trim_end_matches('/');
-    Ok(format!("{base}/?v={encoded}"))
+/// 通用 WebSocket 请求信封（JSON 模式）
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneralWsReq {
+    pub req_identifier: i32,
+    pub token: String,
+    #[serde(rename = "sendID")]
+    pub send_id: String,
+    #[serde(rename = "operationID")]
+    pub operation_id: String,
+    pub msg_incr: String,
+    pub data: String, // Base64 编码后的 Protobuf 字节
 }
 
-/// 4. 建立 WebSocket 连接，启动读写后台任务并返回 WsClient
+/// 通用 WebSocket 响应信封（JSON 模式）
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneralWsResp {
+    pub req_identifier: i32,
+    pub err_code: i32,
+    pub err_msg: String,
+    pub msg_incr: String,
+    #[serde(rename = "operationID")]
+    pub operation_id: String,
+    pub data: String,
+}
+
+/// OpenIM WebSocket 长连接客户端，通过内部 mpsc 通道向后台写任务发送消息
+pub struct WsClient {
+    user_id: String,
+    token: String,
+    platform: Platform,
+    tx: mpsc::Sender<String>,
+    pending: PendingMap,
+    db: Arc<LocalDb>,
+}
+
+/// 建立 WebSocket 连接，启动读写/心跳/自动重连后台任务并返回 WsClient
 pub async fn connect(
     ws_addr: &str,
     user_id: &str,
     token: &str,
     platform: Platform,
+    db: Arc<LocalDb>,
 ) -> Result<WsClient> {
     let url = build_ws_url(ws_addr, user_id, token, platform)?;
     println!("Connecting to: {url}");
@@ -122,8 +99,8 @@ pub async fn connect(
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
     let pending_for_read = Arc::clone(&pending);
-    // 新增：写循环（通过 mpsc 通道接收要发的 JSON 字符串）
     let (tx, mut rx) = mpsc::channel::<String>(32);
+    let db_for_read = Arc::clone(&db);
 
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(1);
@@ -138,7 +115,7 @@ pub async fn connect(
                     match connect_async(&url_for_reconn).await {
                         Ok((stream, _)) => {
                             println!("Reconnected!");
-                            backoff = Duration::from_secs(1); // 成功后重置退避时间
+                            backoff = Duration::from_secs(1);
                             stream.split()
                         }
                         Err(e) => {
@@ -151,7 +128,7 @@ pub async fn connect(
             };
 
             let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
-            // interval 创建后会立刻触发第 0 秒的 tick，先消耗掉它，避免刚连上就发 Ping
+            // 消耗掉第 0 秒的首次 tick，避免刚连上就发 Ping
             ping_interval.tick().await;
 
             // 2. 内层单连接事件循环
@@ -162,7 +139,7 @@ pub async fn connect(
                         match msg {
                             // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                handle_binary_msg(&bytes, &pending_for_read);
+                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read);
                             }
                             Some(Ok(WsMessage::Pong(_))) => {
                                 println!("Recv Pong");
@@ -182,6 +159,7 @@ pub async fn connect(
                     text = rx.recv() => {
                         match text {
                             Some(t) => {
+                                // openim-msggateway 仅支持通过 Binary 帧接收业务请求，不支持 Text 帧
                                 if let Err(e) = write.send(WsMessage::Binary(t.into_bytes().into())).await {
                                     eprintln!("WebSocket write error: {e}");
                                     break;
@@ -189,7 +167,7 @@ pub async fn connect(
                             }
                             None => {
                                 println!("WsClient dropped, exiting loop");
-                                break 'outer; // <--- 这里必须加上 'outer！
+                                break 'outer;
                             }
                         }
                     }
@@ -203,6 +181,7 @@ pub async fn connect(
                     }
                 }
             }
+
             // 3. 连接已断开：清理未完成的 pending，准备下一轮重连
             pending_for_read.lock().unwrap().clear();
         }
@@ -214,74 +193,9 @@ pub async fn connect(
         platform,
         tx,
         pending,
+        db,
     })
 }
-
-/// 解析网关发来的 Binary JSON 帧并按 req_identifier 分发处理
-fn handle_binary_msg(bytes: &[u8], pending: &PendingMap) {
-    // 1. 解外层 JSON 信封
-    let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("parse GeneralWsResp failed: {e}");
-            return;
-        }
-    };
-
-    // 如果有正在等待该 msg_incr 的请求，直接把回包交还给它
-    if let Some(tx) = pending.lock().unwrap().remove(&resp.msg_incr) {
-        let _ = tx.send(resp);
-        return;
-    }
-
-    // 2. 检查服务端业务错误码
-    if resp.err_code != 0 {
-        eprintln!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
-        return;
-    }
-
-    if resp.data.is_empty() {
-        return;
-    }
-
-    // 3. Base64 解码出内层 Protobuf 字节
-    let pb_bytes = match STANDARD.decode(&resp.data) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("base64 decode failed: {e}");
-            return;
-        }
-    };
-
-    // 4. 按 req_identifier 解码对应的 Protobuf 结构体
-    match resp.req_identifier {
-        1003 => match UserSendMsgResp::decode(pb_bytes.as_slice()) {
-            Ok(r) => println!(
-                "SendMsg OK -> server_msg_id={}, client_msg_id={}",
-                r.server_msg_id, r.client_msg_id
-            ),
-            Err(e) => eprintln!("decode UserSendMsgResp failed: {e}"),
-        },
-        2001 => match PushMessages::decode(pb_bytes.as_slice()) {
-            Ok(push) => {
-                // &push.msgs 只读借用遍历 HashMap，不转移所有权
-                for (conv_id, pull) in &push.msgs {
-                    for m in &pull.msgs {
-                        println!(
-                            "PushMsg [conv={conv_id}] from={} content={}",
-                            m.send_id,
-                            String::from_utf8_lossy(&m.content)
-                        );
-                    }
-                }
-            }
-            Err(e) => eprintln!("decode PushMessages failed: {e}"),
-        },
-        other => println!("Unhandled req_identifier={other}"),
-    }
-}
-
-static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
 impl WsClient {
     /// 通用 WebSocket RPC 请求：打包 GeneralWsReq -> oneshot 等待回包 -> Base64 解码出 Protobuf 字节
@@ -339,12 +253,9 @@ impl WsClient {
 
     /// 发送单聊文本消息（WSSendMsg = 1003）
     pub async fn send_text_message(&self, recv_id: &str, text: &str) -> Result<UserSendMsgResp> {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis() as i64;
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let client_msg_id = format!("rust_{now_ms}");
 
-        // 1. 构造内层 Protobuf MsgData
         let msg = MsgData {
             send_id: self.user_id.clone(),
             recv_id: recv_id.to_string(),
@@ -372,6 +283,7 @@ impl WsClient {
         Ok(GetMaxSeqResp::decode(pb_bytes.as_slice())?)
     }
 
+    /// 按 seq 范围批量拉取历史/离线消息（WSPullMsgBySeqList = 1002）
     pub async fn pull_msg_by_seq_list(
         &self,
         seq_ranges: Vec<SeqRange>,
@@ -383,5 +295,151 @@ impl WsClient {
         };
         let pb_bytes = self.send_ws_request(1002, req.encode_to_vec()).await?;
         Ok(PullMessageBySeqsResp::decode(pb_bytes.as_slice())?)
+    }
+
+    /// 增量同步所有会话的离线/缺失消息到本地 SQLite，返回本次同步到的消息数
+    pub async fn sync_messages(&self) -> Result<usize> {
+        let seq_resp = self.get_newest_seq().await?;
+        let mut ranges = Vec::new();
+
+        for (conv_id, &server_max) in &seq_resp.max_seqs {
+            let local_seq = self.db.get_conv_seq(conv_id)?;
+            if server_max > local_seq {
+                let server_min = seq_resp.min_seqs.get(conv_id).copied().unwrap_or(1);
+                let begin = (local_seq + 1).max(server_min);
+                if begin <= server_max {
+                    ranges.push(SeqRange {
+                        conversation_id: conv_id.clone(),
+                        begin,
+                        end: server_max,
+                        num: server_max - begin + 1,
+                    });
+                }
+            }
+        }
+
+        if ranges.is_empty() {
+            return Ok(0);
+        }
+
+        let pulled = self.pull_msg_by_seq_list(ranges).await?;
+        let mut total = 0;
+        for (conv_id, pull) in &pulled.msgs {
+            if pull.msgs.is_empty() {
+                continue;
+            }
+            self.db.save_messages(conv_id, &pull.msgs)?;
+            if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
+                let cur = self.db.get_conv_seq(conv_id)?;
+                if max_seq > cur {
+                    self.db.upsert_conv_seq(conv_id, max_seq)?;
+                }
+            }
+            total += pull.msgs.len();
+        }
+        Ok(total)
+    }
+}
+
+/// 握手参数（对应服务端 UserConnContextInfo）
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WsConnArgs<'a> {
+    #[serde(rename = "userID")]
+    user_id: &'a str,
+    token: &'a str,
+    #[serde(rename = "platformID")]
+    platform_id: i32,
+    #[serde(rename = "operationID")]
+    operation_id: &'a str,
+    sdk_type: &'a str,
+}
+
+/// 构造握手 URL: ws://127.0.0.1:10001/?v=<base64>
+fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -> Result<String> {
+    let args = WsConnArgs {
+        user_id,
+        token,
+        platform_id: platform as i32,
+        operation_id: "rust_sdk_init",
+        sdk_type: "js", // 关键：告诉网关使用 JsonEncoder
+    };
+    let json_bytes = serde_json::to_vec(&args)?;
+    let encoded = URL_SAFE_NO_PAD.encode(json_bytes);
+    // 确保端口与 ?v= 之间包含根路径 /，避免 HTTP 握手请求行缺少路径返回 400
+    let base = ws_addr.trim_end_matches('/');
+    Ok(format!("{base}/?v={encoded}"))
+}
+
+/// 解析网关发来的 Binary JSON 帧并按 req_identifier 分发处理
+fn handle_binary_msg(bytes: &[u8], pending: &PendingMap, db: &LocalDb) {
+    // 1. 解外层 JSON 信封
+    let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("parse GeneralWsResp failed: {e}");
+            return;
+        }
+    };
+
+    // 如果有正在等待该 msg_incr 的请求，直接把回包交还给它
+    if let Some(tx) = pending.lock().unwrap().remove(&resp.msg_incr) {
+        let _ = tx.send(resp);
+        return;
+    }
+
+    // 2. 检查服务端业务错误码
+    if resp.err_code != 0 {
+        eprintln!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
+        return;
+    }
+
+    if resp.data.is_empty() {
+        return;
+    }
+
+    // 3. Base64 解码出内层 Protobuf 字节
+    let pb_bytes = match STANDARD.decode(&resp.data) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("base64 decode failed: {e}");
+            return;
+        }
+    };
+
+    // 4. 按 req_identifier 解码对应的 Protobuf 结构体
+    match resp.req_identifier {
+        1003 => match UserSendMsgResp::decode(pb_bytes.as_slice()) {
+            Ok(r) => println!(
+                "SendMsg OK -> server_msg_id={}, client_msg_id={}",
+                r.server_msg_id, r.client_msg_id
+            ),
+            Err(e) => eprintln!("decode UserSendMsgResp failed: {e}"),
+        },
+        2001 => match PushMessages::decode(pb_bytes.as_slice()) {
+            Ok(push) => {
+                for (conv_id, pull) in &push.msgs {
+                    if let Err(e) = db.save_messages(conv_id, &pull.msgs) {
+                        eprintln!("save push msgs failed: {e}");
+                    }
+                    if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
+                        let cur = db.get_conv_seq(conv_id).unwrap_or(0);
+                        if max_seq > cur {
+                            let _ = db.upsert_conv_seq(conv_id, max_seq);
+                        }
+                    }
+                    for m in &pull.msgs {
+                        println!(
+                            "PushMsg [conv={conv_id} seq={}] from={} content={}",
+                            m.seq,
+                            m.send_id,
+                            String::from_utf8_lossy(&m.content)
+                        );
+                    }
+                }
+            }
+            Err(e) => eprintln!("decode PushMessages failed: {e}"),
+        },
+        other => println!("Unhandled req_identifier={other}"),
     }
 }
