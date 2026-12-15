@@ -13,11 +13,11 @@ use openim_protocol::openim::sdkws::{
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
 use serde::{Deserialize, Serialize};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-use crate::db::LocalDb;
+use crate::db::{LocalDb, StoredMessage};
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -39,6 +39,14 @@ pub enum Platform {
     Admin = 10,
     HarmonyOs = 11,
     Bot = 12,
+}
+
+/// SDK 对外推送的连接与消息事件
+#[derive(Debug, Clone)]
+pub enum SdkEvent {
+    Connected,
+    Disconnected(String),
+    NewMessage(StoredMessage),
 }
 
 /// 通用 WebSocket 请求信封（JSON 模式）
@@ -76,6 +84,7 @@ pub struct WsClient {
     tx: mpsc::Sender<String>,
     pending: PendingMap,
     db: Arc<LocalDb>,
+    event_tx: broadcast::Sender<SdkEvent>,
 }
 
 /// 建立 WebSocket 连接，启动读写/心跳/自动重连后台任务并返回 WsClient
@@ -101,6 +110,8 @@ pub async fn connect(
     let pending_for_read = Arc::clone(&pending);
     let (tx, mut rx) = mpsc::channel::<String>(32);
     let db_for_read = Arc::clone(&db);
+    let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
+    let event_tx_for_read = event_tx.clone();
 
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(1);
@@ -126,6 +137,7 @@ pub async fn connect(
                     }
                 }
             };
+            let _ = event_tx_for_read.send(SdkEvent::Connected);
 
             let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
             // 消耗掉第 0 秒的首次 tick，避免刚连上就发 Ping
@@ -139,7 +151,7 @@ pub async fn connect(
                         match msg {
                             // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read);
+                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read);
                             }
                             Some(Ok(WsMessage::Pong(_))) => {
                                 println!("Recv Pong");
@@ -184,6 +196,7 @@ pub async fn connect(
 
             // 3. 连接已断开：清理未完成的 pending，准备下一轮重连
             pending_for_read.lock().unwrap().clear();
+            let _ = event_tx_for_read.send(SdkEvent::Disconnected("Connection lost".into()));
         }
     });
 
@@ -194,10 +207,16 @@ pub async fn connect(
         tx,
         pending,
         db,
+        event_tx,
     })
 }
 
 impl WsClient {
+    /// 订阅 SDK 事件流（每次调用都会返回一个独立的接收端）
+    pub fn subscribe(&self) -> broadcast::Receiver<SdkEvent> {
+        self.event_tx.subscribe()
+    }
+
     /// 通用 WebSocket RPC 请求：打包 GeneralWsReq -> oneshot 等待回包 -> Base64 解码出 Protobuf 字节
     async fn send_ws_request(&self, req_identifier: i32, pb_bytes: Vec<u8>) -> Result<Vec<u8>> {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
@@ -372,7 +391,12 @@ fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -
 }
 
 /// 解析网关发来的 Binary JSON 帧并按 req_identifier 分发处理
-fn handle_binary_msg(bytes: &[u8], pending: &PendingMap, db: &LocalDb) {
+fn handle_binary_msg(
+    bytes: &[u8],
+    pending: &PendingMap,
+    db: &LocalDb,
+    event_tx: &broadcast::Sender<SdkEvent>,
+) {
     // 1. 解外层 JSON 信封
     let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
         Ok(r) => r,
@@ -429,6 +453,15 @@ fn handle_binary_msg(bytes: &[u8], pending: &PendingMap, db: &LocalDb) {
                         }
                     }
                     for m in &pull.msgs {
+                        let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
+                            conversation_id: conv_id.clone(),
+                            seq: m.seq,
+                            server_msg_id: m.server_msg_id.clone(),
+                            send_id: m.send_id.clone(),
+                            content_type: m.content_type,
+                            content: String::from_utf8_lossy(&m.content).into_owned(),
+                            send_time: m.send_time,
+                        }));
                         println!(
                             "PushMsg [conv={conv_id} seq={}] from={} content={}",
                             m.seq,

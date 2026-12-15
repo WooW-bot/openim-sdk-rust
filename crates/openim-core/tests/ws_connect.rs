@@ -30,6 +30,13 @@ async fn test_ws_connect() {
     .await
     .expect("ws connect failed");
 
+    let mut events = client.subscribe();
+    tokio::spawn(async move {
+        while let Ok(ev) = events.recv().await {
+            println!("SDK Event: {ev:?}");
+        }
+    });
+
     // 先填你自己在 Web 端登录的另一个账号 userID（也可以填自己发给自己试试）
     let resp = client
         .send_text_message("1680356923", "Hello from Rust SDK!")

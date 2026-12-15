@@ -10,7 +10,7 @@ pub struct LocalDb {
 }
 
 /// 从本地库查出来的消息结构（用于打印或返回给上层 UI）
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StoredMessage {
     pub conversation_id: String,
     pub seq: i64,
