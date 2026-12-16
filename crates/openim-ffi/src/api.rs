@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock};
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use openim_core::auth::get_user_token;
-use openim_core::db::{LocalDb, StoredMessage};
+use openim_core::db::{LocalDb, StoredConversation, StoredMessage};
 use openim_core::ws::{Platform, SdkEvent, WsClient, connect};
 use tokio::sync::RwLock;
 
@@ -46,6 +46,28 @@ impl From<StoredMessage> for FfiMessage {
             content_type: m.content_type,
             content: m.content,
             send_time: m.send_time,
+        }
+    }
+}
+
+pub struct FfiConversation {
+    pub conversation_id: String,
+    pub conversation_type: i32,
+    pub peer_id: String,
+    pub latest_msg: String,
+    pub latest_msg_send_time: i64,
+    pub unread_count: i64,
+}
+
+impl From<StoredConversation> for FfiConversation {
+    fn from(c: StoredConversation) -> Self {
+        Self {
+            conversation_id: c.conversation_id,
+            conversation_type: c.conversation_type,
+            peer_id: c.peer_id,
+            latest_msg: c.latest_msg,
+            latest_msg_send_time: c.latest_msg_send_time,
+            unread_count: c.unread_count,
         }
     }
 }
@@ -130,4 +152,32 @@ pub async fn sync_and_list(conversation_id: String, limit: i64) -> Result<Vec<Ff
     client.sync_messages().await?;
     let list = db.list_messages(&conversation_id, limit)?;
     Ok(list.into_iter().map(FfiMessage::from).collect())
+}
+
+/// 5. 同步最新消息并返回本地会话列表
+pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let db = guard
+        .db
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+
+    client.sync_messages().await?;
+    let list = db.list_conversations()?;
+    Ok(list.into_iter().map(FfiConversation::from).collect())
+}
+
+/// 6. 清零指定会话的未读数
+pub async fn mark_conversation_read(conversation_id: String) -> Result<()> {
+    let guard = state().read().await;
+    let db = guard
+        .db
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+    db.clear_unread(&conversation_id)?;
+    Ok(())
 }

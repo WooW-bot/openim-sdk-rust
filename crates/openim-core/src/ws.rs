@@ -17,7 +17,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-use crate::db::{LocalDb, StoredMessage};
+use crate::db::{LocalDb, StoredConversation, StoredMessage};
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -112,6 +112,7 @@ pub async fn connect(
     let db_for_read = Arc::clone(&db);
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
     let event_tx_for_read = event_tx.clone();
+    let user_id_for_read = user_id.to_string();
 
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(1);
@@ -151,7 +152,7 @@ pub async fn connect(
                         match msg {
                             // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read);
+                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read);
                             }
                             Some(Ok(WsMessage::Pong(_))) => {
                                 println!("Recv Pong");
@@ -353,6 +354,7 @@ impl WsClient {
                 if max_seq > cur {
                     self.db.upsert_conv_seq(conv_id, max_seq)?;
                 }
+                update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
             }
             total += pull.msgs.len();
         }
@@ -396,6 +398,7 @@ fn handle_binary_msg(
     pending: &PendingMap,
     db: &LocalDb,
     event_tx: &broadcast::Sender<SdkEvent>,
+    self_user_id: &str,
 ) {
     // 1. 解外层 JSON 信封
     let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
@@ -451,6 +454,7 @@ fn handle_binary_msg(
                         if max_seq > cur {
                             let _ = db.upsert_conv_seq(conv_id, max_seq);
                         }
+                        update_conv_from_msgs(db, self_user_id, conv_id, &pull.msgs);
                     }
                     for m in &pull.msgs {
                         let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
@@ -474,5 +478,44 @@ fn handle_binary_msg(
             Err(e) => eprintln!("decode PushMessages failed: {e}"),
         },
         other => println!("Unhandled req_identifier={other}"),
+    }
+}
+
+/// 根据一批消息更新本地会话摘要与未读数
+fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: &[MsgData]) {
+    // 系统通知会话（n_ 开头）不放进聊天会话列表
+    if conv_id.starts_with("n_") {
+        return;
+    }
+    // 过滤掉“正在输入”提示（content_type == 113），取最后一条真实消息
+    let Some(last) = msgs.iter().rev().find(|m| m.content_type != 113) else {
+        return;
+    };
+
+    let peer_id = if last.session_type == 1 {
+        if last.send_id == self_user_id {
+            last.recv_id.clone()
+        } else {
+            last.send_id.clone()
+        }
+    } else {
+        last.group_id.clone()
+    };
+
+    let unread_delta = msgs
+        .iter()
+        .filter(|m| m.send_id != self_user_id && m.content_type != 113)
+        .count() as i64;
+
+    let conv = StoredConversation {
+        conversation_id: conv_id.to_string(),
+        conversation_type: last.session_type,
+        peer_id,
+        latest_msg: String::from_utf8_lossy(&last.content).into_owned(),
+        latest_msg_send_time: last.send_time,
+        unread_count: 0,
+    };
+    if let Err(e) = db.upsert_conversation(&conv, unread_delta) {
+        eprintln!("upsert conversation failed: {e}");
     }
 }

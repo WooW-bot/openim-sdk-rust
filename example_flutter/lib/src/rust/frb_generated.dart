@@ -7,397 +7,739 @@ import 'api.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
-import 'frb_generated.io.dart' if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'frb_generated.io.dart'
+    if (dart.library.js_interop) 'frb_generated.web.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+/// Main entrypoint of the Rust API
+class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
+  @internal
+  static final instance = RustLib._();
 
-                /// Main entrypoint of the Rust API
-                class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
-                  @internal
-                  static final instance = RustLib._();
+  RustLib._();
 
-                  RustLib._();
+  /// Initialize flutter_rust_bridge
+  static Future<void> init({
+    RustLibApi? api,
+    BaseHandler? handler,
+    ExternalLibrary? externalLibrary,
+    bool forceSameCodegenVersion = true,
+  }) async {
+    await instance.initImpl(
+      api: api,
+      handler: handler,
+      externalLibrary: externalLibrary,
+      forceSameCodegenVersion: forceSameCodegenVersion,
+    );
+  }
 
-                  /// Initialize flutter_rust_bridge
-                  static Future<void> init({
-                    RustLibApi? api,
-                    BaseHandler? handler,
-                    ExternalLibrary? externalLibrary,
-                    bool forceSameCodegenVersion = true,
-                  }) async {
-                    await instance.initImpl(
-                      api: api,
-                      handler: handler,
-                      externalLibrary: externalLibrary,
-                      forceSameCodegenVersion: forceSameCodegenVersion,
-                    );
-                  }
+  /// Initialize flutter_rust_bridge in mock mode.
+  /// No libraries for FFI are loaded.
+  static void initMock({required RustLibApi api}) {
+    instance.initMockImpl(api: api);
+  }
 
-                  /// Initialize flutter_rust_bridge in mock mode.
-                  /// No libraries for FFI are loaded.
-                  static void initMock({
-                    required RustLibApi api,
-                  }) {
-                    instance.initMockImpl(
-                      api: api,
-                    );
-                  }
+  /// Dispose flutter_rust_bridge
+  ///
+  /// The call to this function is optional, since flutter_rust_bridge (and everything else)
+  /// is automatically disposed when the app stops.
+  static void dispose() => instance.disposeImpl();
 
-                  /// Dispose flutter_rust_bridge
-                  ///
-                  /// The call to this function is optional, since flutter_rust_bridge (and everything else)
-                  /// is automatically disposed when the app stops.
-                  static void dispose() => instance.disposeImpl();
+  @override
+  ApiImplConstructor<RustLibApiImpl, RustLibWire> get apiImplConstructor =>
+      RustLibApiImpl.new;
 
-                  @override
-                  ApiImplConstructor<RustLibApiImpl, RustLibWire> get apiImplConstructor => RustLibApiImpl.new;
+  @override
+  WireConstructor<RustLibWire> get wireConstructor =>
+      RustLibWire.fromExternalLibrary;
 
-                  @override
-                  WireConstructor<RustLibWire> get wireConstructor => RustLibWire.fromExternalLibrary;
+  @override
+  Future<void> executeRustInitializers() async {
+    await api.crateApiInitApp();
+  }
 
-                  @override
-                  Future<void> executeRustInitializers() async {
-                    await api.crateApiInitApp();
+  @override
+  ExternalLibraryLoaderConfig get defaultExternalLibraryLoaderConfig =>
+      kDefaultExternalLibraryLoaderConfig;
 
-                    
-                  }
+  @override
+  String get codegenVersion => '2.13.0';
 
-                  @override
-                  ExternalLibraryLoaderConfig get defaultExternalLibraryLoaderConfig => kDefaultExternalLibraryLoaderConfig;
+  @override
+  int get rustContentHash => 8342721;
 
-                  @override
-                  String get codegenVersion => '2.13.0';
+  static const kDefaultExternalLibraryLoaderConfig =
+      ExternalLibraryLoaderConfig(
+        stem: 'openim_ffi',
+        ioDirectory: '../crates/openim-ffi/target/release/',
+        webPrefix: 'pkg/',
+        wasmBindgenName: 'wasm_bindgen',
+      );
+}
 
-                  @override
-                  int get rustContentHash => -1474009820;
+abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiInitApp();
 
-                  static const kDefaultExternalLibraryLoaderConfig = ExternalLibraryLoaderConfig(
-                    stem: 'openim_ffi',
-                    ioDirectory: '../crates/openim-ffi/target/release/',
-                    webPrefix: 'pkg/',
-                    wasmBindgenName: 'wasm_bindgen',
-                  );
-                }
-                
+  Future<List<FfiConversation>> crateApiListConversations();
 
-                abstract class RustLibApi extends BaseApi {
-                  Future<void> crateApiInitApp();
+  Stream<FfiEvent> crateApiListenEvents();
 
-Stream<FfiEvent> crateApiListenEvents();
+  Future<void> crateApiLoginAndConnect({
+    required String apiAddr,
+    required String wsAddr,
+    required String userId,
+    required String dbPath,
+  });
 
-Future<void> crateApiLoginAndConnect({required String apiAddr , required String wsAddr , required String userId , required String dbPath });
+  Future<void> crateApiMarkConversationRead({required String conversationId});
 
-Future<String> crateApiSendText({required String recvId , required String text });
+  Future<String> crateApiSendText({
+    required String recvId,
+    required String text,
+  });
 
-Future<List<FfiMessage>> crateApiSyncAndList({required String conversationId , required PlatformInt64 limit });
+  Future<List<FfiMessage>> crateApiSyncAndList({
+    required String conversationId,
+    required PlatformInt64 limit,
+  });
+}
 
+class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
+  RustLibApiImpl({
+    required super.handler,
+    required super.wire,
+    required super.generalizedFrbRustBinding,
+    required super.portManager,
+  });
 
-                }
-                
-
-                class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
-                  RustLibApiImpl({
-                    required super.handler,
-                    required super.wire,
-                    required super.generalizedFrbRustBinding,
-                    required super.portManager,
-                  });
-
-                  @override Future<void> crateApiInitApp()  { return handler.executeNormal(NormalTask(
-            callFfi: (port_) {
-              
-            final serializer = SseSerializer(generalizedFrbRustBinding);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1, port: port_);
-            
-            },
-            codec: 
-        SseCodec(
+  @override
+  Future<void> crateApiInitApp() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: null,
-        )
-        ,
-            constMeta: kCrateApiInitAppConstMeta,
-            argValues: [],
-            apiImpl: this,
-        )); }
+        ),
+        constMeta: kCrateApiInitAppConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
 
+  TaskConstMeta get kCrateApiInitAppConstMeta =>
+      const TaskConstMeta(debugName: "init_app", argNames: []);
 
-        TaskConstMeta get kCrateApiInitAppConstMeta => const TaskConstMeta(
-            debugName: "init_app",
-            argNames: [],
-        );
-        
+  @override
+  Future<List<FfiConversation>> crateApiListConversations() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_conversation,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiListConversationsConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
 
-@override Stream<FfiEvent> crateApiListenEvents()  { 
-            final sink = RustStreamSink<FfiEvent>();
-            unawaited(handler.executeNormal(NormalTask(
-            callFfi: (port_) {
-              
-            final serializer = SseSerializer(generalizedFrbRustBinding);sse_encode_StreamSink_ffi_event_Sse(sink, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 2, port: port_);
-            
-            },
-            codec: 
-        SseCodec(
+  TaskConstMeta get kCrateApiListConversationsConstMeta =>
+      const TaskConstMeta(debugName: "list_conversations", argNames: []);
+
+  @override
+  Stream<FfiEvent> crateApiListenEvents() {
+    final sink = RustStreamSink<FfiEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_StreamSink_ffi_event_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 3,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_AnyhowException,
+          ),
+          constMeta: kCrateApiListenEventsConstMeta,
+          argValues: [sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiListenEventsConstMeta =>
+      const TaskConstMeta(debugName: "listen_events", argNames: ["sink"]);
+
+  @override
+  Future<void> crateApiLoginAndConnect({
+    required String apiAddr,
+    required String wsAddr,
+    required String userId,
+    required String dbPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(apiAddr, serializer);
+          sse_encode_String(wsAddr, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_String(dbPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_AnyhowException,
-        )
-        ,
-            constMeta: kCrateApiListenEventsConstMeta,
-            argValues: [sink],
-            apiImpl: this,
-        )));
-            return sink.stream;
-             }
+        ),
+        constMeta: kCrateApiLoginAndConnectConstMeta,
+        argValues: [apiAddr, wsAddr, userId, dbPath],
+        apiImpl: this,
+      ),
+    );
+  }
 
+  TaskConstMeta get kCrateApiLoginAndConnectConstMeta => const TaskConstMeta(
+    debugName: "login_and_connect",
+    argNames: ["apiAddr", "wsAddr", "userId", "dbPath"],
+  );
 
-        TaskConstMeta get kCrateApiListenEventsConstMeta => const TaskConstMeta(
-            debugName: "listen_events",
-            argNames: ["sink"],
-        );
-        
-
-@override Future<void> crateApiLoginAndConnect({required String apiAddr , required String wsAddr , required String userId , required String dbPath })  { return handler.executeNormal(NormalTask(
-            callFfi: (port_) {
-              
-            final serializer = SseSerializer(generalizedFrbRustBinding);sse_encode_String(apiAddr, serializer);
-sse_encode_String(wsAddr, serializer);
-sse_encode_String(userId, serializer);
-sse_encode_String(dbPath, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3, port: port_);
-            
-            },
-            codec: 
-        SseCodec(
+  @override
+  Future<void> crateApiMarkConversationRead({required String conversationId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
           decodeErrorData: sse_decode_AnyhowException,
-        )
-        ,
-            constMeta: kCrateApiLoginAndConnectConstMeta,
-            argValues: [apiAddr, wsAddr, userId, dbPath],
-            apiImpl: this,
-        )); }
+        ),
+        constMeta: kCrateApiMarkConversationReadConstMeta,
+        argValues: [conversationId],
+        apiImpl: this,
+      ),
+    );
+  }
 
+  TaskConstMeta get kCrateApiMarkConversationReadConstMeta =>
+      const TaskConstMeta(
+        debugName: "mark_conversation_read",
+        argNames: ["conversationId"],
+      );
 
-        TaskConstMeta get kCrateApiLoginAndConnectConstMeta => const TaskConstMeta(
-            debugName: "login_and_connect",
-            argNames: ["apiAddr", "wsAddr", "userId", "dbPath"],
-        );
-        
-
-@override Future<String> crateApiSendText({required String recvId , required String text })  { return handler.executeNormal(NormalTask(
-            callFfi: (port_) {
-              
-            final serializer = SseSerializer(generalizedFrbRustBinding);sse_encode_String(recvId, serializer);
-sse_encode_String(text, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4, port: port_);
-            
-            },
-            codec: 
-        SseCodec(
+  @override
+  Future<String> crateApiSendText({
+    required String recvId,
+    required String text,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(recvId, serializer);
+          sse_encode_String(text, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_String,
           decodeErrorData: sse_decode_AnyhowException,
-        )
-        ,
-            constMeta: kCrateApiSendTextConstMeta,
-            argValues: [recvId, text],
-            apiImpl: this,
-        )); }
+        ),
+        constMeta: kCrateApiSendTextConstMeta,
+        argValues: [recvId, text],
+        apiImpl: this,
+      ),
+    );
+  }
 
+  TaskConstMeta get kCrateApiSendTextConstMeta =>
+      const TaskConstMeta(debugName: "send_text", argNames: ["recvId", "text"]);
 
-        TaskConstMeta get kCrateApiSendTextConstMeta => const TaskConstMeta(
-            debugName: "send_text",
-            argNames: ["recvId", "text"],
-        );
-        
-
-@override Future<List<FfiMessage>> crateApiSyncAndList({required String conversationId , required PlatformInt64 limit })  { return handler.executeNormal(NormalTask(
-            callFfi: (port_) {
-              
-            final serializer = SseSerializer(generalizedFrbRustBinding);sse_encode_String(conversationId, serializer);
-sse_encode_i_64(limit, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5, port: port_);
-            
-            },
-            codec: 
-        SseCodec(
+  @override
+  Future<List<FfiMessage>> crateApiSyncAndList({
+    required String conversationId,
+    required PlatformInt64 limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
           decodeSuccessData: sse_decode_list_ffi_message,
           decodeErrorData: sse_decode_AnyhowException,
-        )
-        ,
-            constMeta: kCrateApiSyncAndListConstMeta,
-            argValues: [conversationId, limit],
-            apiImpl: this,
-        )); }
+        ),
+        constMeta: kCrateApiSyncAndListConstMeta,
+        argValues: [conversationId, limit],
+        apiImpl: this,
+      ),
+    );
+  }
 
+  TaskConstMeta get kCrateApiSyncAndListConstMeta => const TaskConstMeta(
+    debugName: "sync_and_list",
+    argNames: ["conversationId", "limit"],
+  );
 
-        TaskConstMeta get kCrateApiSyncAndListConstMeta => const TaskConstMeta(
-            debugName: "sync_and_list",
-            argNames: ["conversationId", "limit"],
+  @protected
+  AnyhowException dco_decode_AnyhowException(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return AnyhowException(raw as String);
+  }
+
+  @protected
+  RustStreamSink<FfiEvent> dco_decode_StreamSink_ffi_event_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
+  String dco_decode_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as String;
+  }
+
+  @protected
+  FfiMessage dco_decode_box_autoadd_ffi_message(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ffi_message(raw);
+  }
+
+  @protected
+  FfiConversation dco_decode_ffi_conversation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return FfiConversation(
+      conversationId: dco_decode_String(arr[0]),
+      conversationType: dco_decode_i_32(arr[1]),
+      peerId: dco_decode_String(arr[2]),
+      latestMsg: dco_decode_String(arr[3]),
+      latestMsgSendTime: dco_decode_i_64(arr[4]),
+      unreadCount: dco_decode_i_64(arr[5]),
+    );
+  }
+
+  @protected
+  FfiEvent dco_decode_ffi_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return FfiEvent_Connected();
+      case 1:
+        return FfiEvent_Disconnected(reason: dco_decode_String(raw[1]));
+      case 2:
+        return FfiEvent_NewMessage(
+          msg: dco_decode_box_autoadd_ffi_message(raw[1]),
         );
-        
+      default:
+        throw Exception("unreachable");
+    }
+  }
 
+  @protected
+  FfiMessage dco_decode_ffi_message(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return FfiMessage(
+      conversationId: dco_decode_String(arr[0]),
+      seq: dco_decode_i_64(arr[1]),
+      serverMsgId: dco_decode_String(arr[2]),
+      sendId: dco_decode_String(arr[3]),
+      contentType: dco_decode_i_32(arr[4]),
+      content: dco_decode_String(arr[5]),
+      sendTime: dco_decode_i_64(arr[6]),
+    );
+  }
 
+  @protected
+  int dco_decode_i_32(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
 
-                  @protected AnyhowException dco_decode_AnyhowException(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return AnyhowException(raw as String); }
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeI64(raw);
+  }
 
-@protected RustStreamSink<FfiEvent> dco_decode_StreamSink_ffi_event_Sse(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-throw UnimplementedError(); }
+  @protected
+  List<FfiConversation> dco_decode_list_ffi_conversation(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_conversation).toList();
+  }
 
-@protected String dco_decode_String(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return raw as String; }
+  @protected
+  List<FfiMessage> dco_decode_list_ffi_message(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_message).toList();
+  }
 
-@protected FfiMessage dco_decode_box_autoadd_ffi_message(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return dco_decode_ffi_message(raw); }
+  @protected
+  Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint8List;
+  }
 
-@protected FfiEvent dco_decode_ffi_event(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-switch (raw[0]) {
-                case 0: return FfiEvent_Connected();
-case 1: return FfiEvent_Disconnected(reason: dco_decode_String(raw[1]),);
-case 2: return FfiEvent_NewMessage(msg: dco_decode_box_autoadd_ffi_message(raw[1]),);
-                default: throw Exception("unreachable");
-            } }
+  @protected
+  int dco_decode_u_8(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
+  }
 
-@protected FfiMessage dco_decode_ffi_message(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-final arr = raw as List<dynamic>;
-                if (arr.length != 7) throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
-                return FfiMessage(conversationId: dco_decode_String(arr[0]),
-seq: dco_decode_i_64(arr[1]),
-serverMsgId: dco_decode_String(arr[2]),
-sendId: dco_decode_String(arr[3]),
-contentType: dco_decode_i_32(arr[4]),
-content: dco_decode_String(arr[5]),
-sendTime: dco_decode_i_64(arr[6]),); }
+  @protected
+  void dco_decode_unit(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return;
+  }
 
-@protected int dco_decode_i_32(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return raw as int; }
+  @protected
+  AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_String(deserializer);
+    return AnyhowException(inner);
+  }
 
-@protected PlatformInt64 dco_decode_i_64(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return dcoDecodeI64(raw); }
+  @protected
+  RustStreamSink<FfiEvent> sse_decode_StreamSink_ffi_event_Sse(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
 
-@protected List<FfiMessage> dco_decode_list_ffi_message(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return (raw as List<dynamic>).map(dco_decode_ffi_message).toList(); }
+  @protected
+  String sse_decode_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_list_prim_u_8_strict(deserializer);
+    return utf8.decoder.convert(inner);
+  }
 
-@protected Uint8List dco_decode_list_prim_u_8_strict(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return raw as Uint8List; }
+  @protected
+  FfiMessage sse_decode_box_autoadd_ffi_message(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ffi_message(deserializer));
+  }
 
-@protected int dco_decode_u_8(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return raw as int; }
+  @protected
+  FfiConversation sse_decode_ffi_conversation(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conversationId = sse_decode_String(deserializer);
+    var var_conversationType = sse_decode_i_32(deserializer);
+    var var_peerId = sse_decode_String(deserializer);
+    var var_latestMsg = sse_decode_String(deserializer);
+    var var_latestMsgSendTime = sse_decode_i_64(deserializer);
+    var var_unreadCount = sse_decode_i_64(deserializer);
+    return FfiConversation(
+      conversationId: var_conversationId,
+      conversationType: var_conversationType,
+      peerId: var_peerId,
+      latestMsg: var_latestMsg,
+      latestMsgSendTime: var_latestMsgSendTime,
+      unreadCount: var_unreadCount,
+    );
+  }
 
-@protected void dco_decode_unit(dynamic raw){ // Codec=Dco (DartCObject based), see doc to use other codecs
-return; }
+  @protected
+  FfiEvent sse_decode_ffi_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
 
-@protected AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-var inner = sse_decode_String(deserializer);
-        return AnyhowException(inner); }
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        return FfiEvent_Connected();
+      case 1:
+        var var_reason = sse_decode_String(deserializer);
+        return FfiEvent_Disconnected(reason: var_reason);
+      case 2:
+        var var_msg = sse_decode_box_autoadd_ffi_message(deserializer);
+        return FfiEvent_NewMessage(msg: var_msg);
+      default:
+        throw UnimplementedError('');
+    }
+  }
 
-@protected RustStreamSink<FfiEvent> sse_decode_StreamSink_ffi_event_Sse(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-throw UnimplementedError('Unreachable ()'); }
+  @protected
+  FfiMessage sse_decode_ffi_message(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_conversationId = sse_decode_String(deserializer);
+    var var_seq = sse_decode_i_64(deserializer);
+    var var_serverMsgId = sse_decode_String(deserializer);
+    var var_sendId = sse_decode_String(deserializer);
+    var var_contentType = sse_decode_i_32(deserializer);
+    var var_content = sse_decode_String(deserializer);
+    var var_sendTime = sse_decode_i_64(deserializer);
+    return FfiMessage(
+      conversationId: var_conversationId,
+      seq: var_seq,
+      serverMsgId: var_serverMsgId,
+      sendId: var_sendId,
+      contentType: var_contentType,
+      content: var_content,
+      sendTime: var_sendTime,
+    );
+  }
 
-@protected String sse_decode_String(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-var inner = sse_decode_list_prim_u_8_strict(deserializer);
-        return utf8.decoder.convert(inner); }
+  @protected
+  int sse_decode_i_32(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getInt32();
+  }
 
-@protected FfiMessage sse_decode_box_autoadd_ffi_message(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-return (sse_decode_ffi_message(deserializer)); }
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getPlatformInt64();
+  }
 
-@protected FfiEvent sse_decode_ffi_event(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
+  @protected
+  List<FfiConversation> sse_decode_list_ffi_conversation(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
 
-            var tag_ = sse_decode_i_32(deserializer);
-            switch (tag_) { case 0: return FfiEvent_Connected();case 1: var var_reason = sse_decode_String(deserializer);
-return FfiEvent_Disconnected(reason: var_reason);case 2: var var_msg = sse_decode_box_autoadd_ffi_message(deserializer);
-return FfiEvent_NewMessage(msg: var_msg); default: throw UnimplementedError(''); }
-             }
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiConversation>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_conversation(deserializer));
+    }
+    return ans_;
+  }
 
-@protected FfiMessage sse_decode_ffi_message(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-var var_conversationId = sse_decode_String(deserializer);
-var var_seq = sse_decode_i_64(deserializer);
-var var_serverMsgId = sse_decode_String(deserializer);
-var var_sendId = sse_decode_String(deserializer);
-var var_contentType = sse_decode_i_32(deserializer);
-var var_content = sse_decode_String(deserializer);
-var var_sendTime = sse_decode_i_64(deserializer);
-return FfiMessage(conversationId: var_conversationId, seq: var_seq, serverMsgId: var_serverMsgId, sendId: var_sendId, contentType: var_contentType, content: var_content, sendTime: var_sendTime); }
+  @protected
+  List<FfiMessage> sse_decode_list_ffi_message(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
 
-@protected int sse_decode_i_32(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-return deserializer.buffer.getInt32(); }
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiMessage>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_message(deserializer));
+    }
+    return ans_;
+  }
 
-@protected PlatformInt64 sse_decode_i_64(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-return deserializer.buffer.getPlatformInt64(); }
+  @protected
+  Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
+  }
 
-@protected List<FfiMessage> sse_decode_list_ffi_message(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
+  @protected
+  int sse_decode_u_8(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8();
+  }
 
-        var len_ = sse_decode_i_32(deserializer);
-        var ans_ = <FfiMessage>[];
-        for (var idx_ = 0; idx_ < len_; ++idx_) { ans_.add(sse_decode_ffi_message(deserializer)); }
-        return ans_;
-         }
+  @protected
+  void sse_decode_unit(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+  }
 
-@protected Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-var len_ = sse_decode_i_32(deserializer);
-                return deserializer.buffer.getUint8List(len_); }
+  @protected
+  bool sse_decode_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8() != 0;
+  }
 
-@protected int sse_decode_u_8(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-return deserializer.buffer.getUint8(); }
+  @protected
+  void sse_encode_AnyhowException(
+    AnyhowException self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.message, serializer);
+  }
 
-@protected void sse_decode_unit(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
- }
+  @protected
+  void sse_encode_StreamSink_ffi_event_Sse(
+    RustStreamSink<FfiEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ffi_event,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
 
-@protected bool sse_decode_bool(SseDeserializer deserializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-return deserializer.buffer.getUint8() != 0; }
+  @protected
+  void sse_encode_String(String self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
+  }
 
-@protected void sse_encode_AnyhowException(AnyhowException self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_String(self.message, serializer); }
+  @protected
+  void sse_encode_box_autoadd_ffi_message(
+    FfiMessage self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ffi_message(self, serializer);
+  }
 
-@protected void sse_encode_StreamSink_ffi_event_Sse(RustStreamSink<FfiEvent> self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_String(self.setupAndSerialize(codec: SseCodec(
-            decodeSuccessData: sse_decode_ffi_event,
-            decodeErrorData: sse_decode_AnyhowException,
-        )), serializer); }
+  @protected
+  void sse_encode_ffi_conversation(
+    FfiConversation self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.conversationId, serializer);
+    sse_encode_i_32(self.conversationType, serializer);
+    sse_encode_String(self.peerId, serializer);
+    sse_encode_String(self.latestMsg, serializer);
+    sse_encode_i_64(self.latestMsgSendTime, serializer);
+    sse_encode_i_64(self.unreadCount, serializer);
+  }
 
-@protected void sse_encode_String(String self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer); }
+  @protected
+  void sse_encode_ffi_event(FfiEvent self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case FfiEvent_Connected():
+        sse_encode_i_32(0, serializer);
+      case FfiEvent_Disconnected(reason: final reason):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(reason, serializer);
+      case FfiEvent_NewMessage(msg: final msg):
+        sse_encode_i_32(2, serializer);
+        sse_encode_box_autoadd_ffi_message(msg, serializer);
+    }
+  }
 
-@protected void sse_encode_box_autoadd_ffi_message(FfiMessage self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_ffi_message(self, serializer); }
+  @protected
+  void sse_encode_ffi_message(FfiMessage self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.conversationId, serializer);
+    sse_encode_i_64(self.seq, serializer);
+    sse_encode_String(self.serverMsgId, serializer);
+    sse_encode_String(self.sendId, serializer);
+    sse_encode_i_32(self.contentType, serializer);
+    sse_encode_String(self.content, serializer);
+    sse_encode_i_64(self.sendTime, serializer);
+  }
 
-@protected void sse_encode_ffi_event(FfiEvent self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-switch (self) { case FfiEvent_Connected(): sse_encode_i_32(0, serializer); case FfiEvent_Disconnected(reason: final reason): sse_encode_i_32(1, serializer); sse_encode_String(reason, serializer);
-case FfiEvent_NewMessage(msg: final msg): sse_encode_i_32(2, serializer); sse_encode_box_autoadd_ffi_message(msg, serializer);
-  } }
+  @protected
+  void sse_encode_i_32(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putInt32(self);
+  }
 
-@protected void sse_encode_ffi_message(FfiMessage self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_String(self.conversationId, serializer);
-sse_encode_i_64(self.seq, serializer);
-sse_encode_String(self.serverMsgId, serializer);
-sse_encode_String(self.sendId, serializer);
-sse_encode_i_32(self.contentType, serializer);
-sse_encode_String(self.content, serializer);
-sse_encode_i_64(self.sendTime, serializer);
- }
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putPlatformInt64(self);
+  }
 
-@protected void sse_encode_i_32(int self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-serializer.buffer.putInt32(self); }
+  @protected
+  void sse_encode_list_ffi_conversation(
+    List<FfiConversation> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_conversation(item, serializer);
+    }
+  }
 
-@protected void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-serializer.buffer.putPlatformInt64(self); }
+  @protected
+  void sse_encode_list_ffi_message(
+    List<FfiMessage> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_message(item, serializer);
+    }
+  }
 
-@protected void sse_encode_list_ffi_message(List<FfiMessage> self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_i_32(self.length, serializer);
-        for (final item in self) { sse_encode_ffi_message(item, serializer); } }
+  @protected
+  void sse_encode_list_prim_u_8_strict(
+    Uint8List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint8List(self);
+  }
 
-@protected void sse_encode_list_prim_u_8_strict(Uint8List self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-sse_encode_i_32(self.length, serializer);
-                    serializer.buffer.putUint8List(self); }
+  @protected
+  void sse_encode_u_8(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self);
+  }
 
-@protected void sse_encode_u_8(int self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-serializer.buffer.putUint8(self); }
+  @protected
+  void sse_encode_unit(void self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+  }
 
-@protected void sse_encode_unit(void self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
- }
-
-@protected void sse_encode_bool(bool self, SseSerializer serializer){ // Codec=Sse (Serialization based), see doc to use other codecs
-serializer.buffer.putUint8(self ? 1 : 0); }
-                }
-                
+  @protected
+  void sse_encode_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self ? 1 : 0);
+  }
+}

@@ -21,6 +21,17 @@ pub struct StoredMessage {
     pub send_time: i64,
 }
 
+/// 本地会话列表项
+#[derive(Debug, Clone)]
+pub struct StoredConversation {
+    pub conversation_id: String,
+    pub conversation_type: i32, // 1 = 单聊, 3 = 群聊
+    pub peer_id: String,        // 对方 userID 或群 ID（方便点击进入聊天时直接拿到接收方）
+    pub latest_msg: String,
+    pub latest_msg_send_time: i64,
+    pub unread_count: i64,
+}
+
 impl LocalDb {
     /// 打开数据库并初始化表结构
     pub fn open(path: &str) -> Result<Self> {
@@ -43,11 +54,79 @@ impl LocalDb {
                 send_time INTEGER NOT NULL,
                 PRIMARY KEY (conversation_id, seq)
             );
+            CREATE TABLE IF NOT EXISTS local_conversations (
+                conversation_id TEXT PRIMARY KEY,
+                conversation_type INTEGER NOT NULL,
+                peer_id TEXT NOT NULL,
+                latest_msg TEXT NOT NULL,
+                latest_msg_send_time INTEGER NOT NULL,
+                unread_count INTEGER NOT NULL DEFAULT 0
+            );
             ",
         )?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
+    }
+
+    /// 更新或插入会话摘要，并累加未读数（只在新消息时间戳 >= 当前记录时更新摘要）
+    pub fn upsert_conversation(&self, conv: &StoredConversation, unread_delta: i64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_conversations
+             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_send_time, unread_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(conversation_id) DO UPDATE SET
+               latest_msg = CASE
+                 WHEN excluded.latest_msg_send_time >= local_conversations.latest_msg_send_time
+                 THEN excluded.latest_msg ELSE local_conversations.latest_msg END,
+               latest_msg_send_time = MAX(local_conversations.latest_msg_send_time, excluded.latest_msg_send_time),
+               unread_count = local_conversations.unread_count + excluded.unread_count",
+            params![
+                conv.conversation_id,
+                conv.conversation_type,
+                conv.peer_id,
+                conv.latest_msg,
+                conv.latest_msg_send_time,
+                unread_delta,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 按最新消息时间倒序查询本地会话列表
+    pub fn list_conversations(&self) -> Result<Vec<StoredConversation>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg, latest_msg_send_time, unread_count
+             FROM local_conversations
+             ORDER BY latest_msg_send_time DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredConversation {
+                conversation_id: row.get(0)?,
+                conversation_type: row.get(1)?,
+                peer_id: row.get(2)?,
+                latest_msg: row.get(3)?,
+                latest_msg_send_time: row.get(4)?,
+                unread_count: row.get(5)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 清零指定会话的未读数
+    pub fn clear_unread(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET unread_count = 0 WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
     }
 
     /// 读取某会话本地已同步到的最大 seq（不存在则返回 0）

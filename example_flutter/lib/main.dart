@@ -10,18 +10,18 @@ Future<void> main() async {
       '/Users/parker/code/self/openimsdk/openim-sdk-rust/target/debug/libopenim_ffi.dylib',
     ),
   );
-  runApp(const MaterialApp(home: ChatTestPage()));
+  runApp(const MaterialApp(home: ConversationListPage()));
 }
 
-class ChatTestPage extends StatefulWidget {
-  const ChatTestPage({super.key});
+/// 1. 会话列表页
+class ConversationListPage extends StatefulWidget {
+  const ConversationListPage({super.key});
   @override
-  State<ChatTestPage> createState() => _ChatTestPageState();
+  State<ConversationListPage> createState() => _ConversationListPageState();
 }
 
-class _ChatTestPageState extends State<ChatTestPage> {
-  final _ctrl = TextEditingController();
-  List<FfiMessage> _msgs = [];
+class _ConversationListPageState extends State<ConversationListPage> {
+  List<FfiConversation> _convs = [];
   String _status = '未连接';
 
   Future<void> _loginAndSync() async {
@@ -31,44 +31,110 @@ class _ChatTestPageState extends State<ChatTestPage> {
       userId: '8214060752',
       dbPath: '/tmp/openim_flutter_test.db',
     );
-    listenEvents().listen((ev) {
+    listenEvents().listen((ev) async {
       if (ev is FfiEvent_Connected) {
         setState(() => _status = '已连接');
       } else if (ev is FfiEvent_NewMessage) {
-        setState(() => _msgs.insert(0, ev.msg));
+        final list = await listConversations();
+        if (mounted) setState(() => _convs = list);
       }
     });
-    final list = await syncAndList(
-      conversationId: 'si_1680356923_8214060752',
-      limit: 20,
-    );
+    final list = await listConversations();
     setState(() {
-      _status = '已连接 (同步 ${list.length} 条)';
-      _msgs = list;
+      _status = '已连接 (${list.length}个会话)';
+      _convs = list;
     });
   }
 
-  Future<void> _send() async {
-    final text = _ctrl.text.trim();
-    if (text.isEmpty) return;
-    _ctrl.clear();
-    await sendText(recvId: '1680356923', text: text);
-    final list = await syncAndList(
-      conversationId: 'si_1680356923_8214060752',
-      limit: 20,
+  Future<void> _openChat(FfiConversation conv) async {
+    await markConversationRead(conversationId: conv.conversationId);
+    if (!mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatPage(
+          conversationId: conv.conversationId,
+          peerId: conv.peerId,
+        ),
+      ),
     );
-    setState(() => _msgs = list);
+    final list = await listConversations();
+    if (mounted) setState(() => _convs = list);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('OpenIM Rust SDK ($_status)'),
+        title: Text('会话列表 ($_status)'),
         actions: [
           TextButton(onPressed: _loginAndSync, child: const Text('登录并同步')),
         ],
       ),
+      body: ListView.builder(
+        itemCount: _convs.length,
+        itemBuilder: (_, i) {
+          final c = _convs[i];
+          return ListTile(
+            title: Text('用户 ${c.peerId}'),
+            subtitle: Text(c.latestMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: c.unreadCount > 0
+                ? CircleAvatar(
+              radius: 12,
+              backgroundColor: Colors.red,
+              child: Text('${c.unreadCount}', style: const TextStyle(color: Colors.white, fontSize: 12)),
+            )
+                : null,
+            onTap: () => _openChat(c),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// 2. 聊天详情页
+class ChatPage extends StatefulWidget {
+  final String conversationId;
+  final String peerId;
+  const ChatPage({super.key, required this.conversationId, required this.peerId});
+
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  final _ctrl = TextEditingController();
+  List<FfiMessage> _msgs = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    listenEvents().listen((ev) {
+      if (ev is FfiEvent_NewMessage && ev.msg.conversationId == widget.conversationId) {
+        if (mounted) setState(() => _msgs.insert(0, ev.msg));
+      }
+    });
+  }
+
+  Future<void> _load() async {
+    final list = await syncAndList(conversationId: widget.conversationId, limit: 30);
+    if (mounted) setState(() => _msgs = list);
+  }
+
+  Future<void> _send() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty) return;
+    _ctrl.clear();
+    await sendText(recvId: widget.peerId, text: text);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('与 ${widget.peerId} 聊天')),
       body: Column(
         children: [
           Expanded(

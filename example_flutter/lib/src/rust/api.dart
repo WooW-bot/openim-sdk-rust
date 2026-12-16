@@ -8,62 +8,138 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'api.freezed.dart';
 
-            // These functions are ignored because they are not marked as `pub`: `state`
+// These functions are ignored because they are not marked as `pub`: `state`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SdkState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
-
-            /// 1. 登录并连接本地服务端
-Future<void>  loginAndConnect({required String apiAddr , required String wsAddr , required String userId , required String dbPath }) => RustLib.instance.api.crateApiLoginAndConnect(apiAddr: apiAddr, wsAddr: wsAddr, userId: userId, dbPath: dbPath);
+/// 1. 登录并连接本地服务端
+Future<void> loginAndConnect({
+  required String apiAddr,
+  required String wsAddr,
+  required String userId,
+  required String dbPath,
+}) => RustLib.instance.api.crateApiLoginAndConnect(
+  apiAddr: apiAddr,
+  wsAddr: wsAddr,
+  userId: userId,
+  dbPath: dbPath,
+);
 
 /// 2. 订阅事件流（在 Dart 侧直接得到一个 Stream<FfiEvent>）
-Stream<FfiEvent>  listenEvents() => RustLib.instance.api.crateApiListenEvents();
+Stream<FfiEvent> listenEvents() => RustLib.instance.api.crateApiListenEvents();
 
 /// 3. 发送单聊文本消息，返回服务端生成的 server_msg_id
-Future<String>  sendText({required String recvId , required String text }) => RustLib.instance.api.crateApiSendText(recvId: recvId, text: text);
+Future<String> sendText({required String recvId, required String text}) =>
+    RustLib.instance.api.crateApiSendText(recvId: recvId, text: text);
 
-Future<List<FfiMessage>>  syncAndList({required String conversationId , required PlatformInt64 limit }) => RustLib.instance.api.crateApiSyncAndList(conversationId: conversationId, limit: limit);
+Future<List<FfiMessage>> syncAndList({
+  required String conversationId,
+  required PlatformInt64 limit,
+}) => RustLib.instance.api.crateApiSyncAndList(
+  conversationId: conversationId,
+  limit: limit,
+);
 
-            @freezed
-                sealed class FfiEvent with _$FfiEvent  {
-                    const FfiEvent._();
+/// 5. 同步最新消息并返回本地会话列表
+Future<List<FfiConversation>> listConversations() =>
+    RustLib.instance.api.crateApiListConversations();
 
-                     const factory FfiEvent.connected() = FfiEvent_Connected;
- const factory FfiEvent.disconnected({   required String reason , }) = FfiEvent_Disconnected;
- const factory FfiEvent.newMessage({   required FfiMessage msg , }) = FfiEvent_NewMessage;
+/// 6. 清零指定会话的未读数
+Future<void> markConversationRead({required String conversationId}) => RustLib
+    .instance
+    .api
+    .crateApiMarkConversationRead(conversationId: conversationId);
 
-                    
+class FfiConversation {
+  final String conversationId;
+  final int conversationType;
+  final String peerId;
+  final String latestMsg;
+  final PlatformInt64 latestMsgSendTime;
+  final PlatformInt64 unreadCount;
 
-                    
-                }
+  const FfiConversation({
+    required this.conversationId,
+    required this.conversationType,
+    required this.peerId,
+    required this.latestMsg,
+    required this.latestMsgSendTime,
+    required this.unreadCount,
+  });
+
+  @override
+  int get hashCode =>
+      conversationId.hashCode ^
+      conversationType.hashCode ^
+      peerId.hashCode ^
+      latestMsg.hashCode ^
+      latestMsgSendTime.hashCode ^
+      unreadCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiConversation &&
+          runtimeType == other.runtimeType &&
+          conversationId == other.conversationId &&
+          conversationType == other.conversationType &&
+          peerId == other.peerId &&
+          latestMsg == other.latestMsg &&
+          latestMsgSendTime == other.latestMsgSendTime &&
+          unreadCount == other.unreadCount;
+}
+
+@freezed
+sealed class FfiEvent with _$FfiEvent {
+  const FfiEvent._();
+
+  const factory FfiEvent.connected() = FfiEvent_Connected;
+  const factory FfiEvent.disconnected({required String reason}) =
+      FfiEvent_Disconnected;
+  const factory FfiEvent.newMessage({required FfiMessage msg}) =
+      FfiEvent_NewMessage;
+}
 
 /// 暴露给 Flutter 的消息结构（纯值类型，FRB 会自动生成对应的 Dart class）
-class FfiMessage  {
-                final String conversationId;
-final PlatformInt64 seq;
-final String serverMsgId;
-final String sendId;
-final int contentType;
-final String content;
-final PlatformInt64 sendTime;
+class FfiMessage {
+  final String conversationId;
+  final PlatformInt64 seq;
+  final String serverMsgId;
+  final String sendId;
+  final int contentType;
+  final String content;
+  final PlatformInt64 sendTime;
 
-                const FfiMessage({required this.conversationId ,required this.seq ,required this.serverMsgId ,required this.sendId ,required this.contentType ,required this.content ,required this.sendTime ,});
+  const FfiMessage({
+    required this.conversationId,
+    required this.seq,
+    required this.serverMsgId,
+    required this.sendId,
+    required this.contentType,
+    required this.content,
+    required this.sendTime,
+  });
 
+  @override
+  int get hashCode =>
+      conversationId.hashCode ^
+      seq.hashCode ^
+      serverMsgId.hashCode ^
+      sendId.hashCode ^
+      contentType.hashCode ^
+      content.hashCode ^
+      sendTime.hashCode;
 
-
-
-
-        @override
-        int get hashCode => conversationId.hashCode^seq.hashCode^serverMsgId.hashCode^sendId.hashCode^contentType.hashCode^content.hashCode^sendTime.hashCode;
-
-
-
-        @override
-        bool operator ==(Object other) =>
-            identical(this, other) ||
-            other is FfiMessage &&
-                runtimeType == other.runtimeType
-                && conversationId == other.conversationId&& seq == other.seq&& serverMsgId == other.serverMsgId&& sendId == other.sendId&& contentType == other.contentType&& content == other.content&& sendTime == other.sendTime;
-
-            }
-            
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiMessage &&
+          runtimeType == other.runtimeType &&
+          conversationId == other.conversationId &&
+          seq == other.seq &&
+          serverMsgId == other.serverMsgId &&
+          sendId == other.sendId &&
+          contentType == other.contentType &&
+          content == other.content &&
+          sendTime == other.sendTime;
+}
