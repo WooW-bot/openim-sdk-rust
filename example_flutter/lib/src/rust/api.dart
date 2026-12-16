@@ -54,6 +54,14 @@ Future<void> markConversationRead({required String conversationId}) => RustLib
 Future<List<FfiFriend>> getFriendList() =>
     RustLib.instance.api.crateApiGetFriendList();
 
+/// 8. 发送群聊文本消息，返回服务端生成的 server_msg_id
+Future<String> sendGroupText({required String groupId, required String text}) =>
+    RustLib.instance.api.crateApiSendGroupText(groupId: groupId, text: text);
+
+/// 9. 获取已加入的群列表
+Future<List<FfiGroup>> getJoinedGroups() =>
+    RustLib.instance.api.crateApiGetJoinedGroups();
+
 class FfiConversation {
   final String conversationId;
   final int conversationType;
@@ -138,6 +146,38 @@ class FfiFriend {
           nickname == other.nickname &&
           faceUrl == other.faceUrl &&
           remark == other.remark;
+}
+
+/// 暴露给 Flutter 的群组信息
+class FfiGroup {
+  final String groupId;
+  final String groupName;
+  final String faceUrl;
+  final int memberCount;
+
+  const FfiGroup({
+    required this.groupId,
+    required this.groupName,
+    required this.faceUrl,
+    required this.memberCount,
+  });
+
+  @override
+  int get hashCode =>
+      groupId.hashCode ^
+      groupName.hashCode ^
+      faceUrl.hashCode ^
+      memberCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiGroup &&
+          runtimeType == other.runtimeType &&
+          groupId == other.groupId &&
+          groupName == other.groupName &&
+          faceUrl == other.faceUrl &&
+          memberCount == other.memberCount;
 }
 
 /// 暴露给 Flutter 的消息结构（纯值类型，FRB 会自动生成对应的 Dart class）

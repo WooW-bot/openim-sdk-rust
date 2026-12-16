@@ -294,6 +294,32 @@ impl WsClient {
         Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
     }
 
+    pub async fn send_group_text_message(
+        &self,
+        group_id: &str,
+        text: &str,
+    ) -> Result<UserSendMsgResp> {
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let client_msg_id = format!("rust_{now_ms}");
+
+        let msg = MsgData {
+            send_id: self.user_id.clone(),
+            group_id: group_id.to_string(),
+            client_msg_id,
+            sender_platform_id: self.platform as i32,
+            session_type: 3,   // 3 = ReadGroupChatType（群聊）
+            msg_from: 100,     // 100 = 用户消息
+            content_type: 101, // 101 = 文本消息
+            content: serde_json::to_vec(&serde_json::json!({ "content": text }))?,
+            send_time: now_ms,
+            create_time: now_ms,
+            ..Default::default()
+        };
+
+        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
+        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
+    }
+
     /// 查询当前用户在服务端所有会话的最新 seq（WSGetNewestSeq = 1001）
     pub async fn get_newest_seq(&self) -> Result<GetMaxSeqResp> {
         let req = GetMaxSeqReq {

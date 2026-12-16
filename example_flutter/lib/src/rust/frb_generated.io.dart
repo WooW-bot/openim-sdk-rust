@@ -40,6 +40,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FfiFriend dco_decode_ffi_friend(dynamic raw);
 
   @protected
+  FfiGroup dco_decode_ffi_group(dynamic raw);
+
+  @protected
   FfiMessage dco_decode_ffi_message(dynamic raw);
 
   @protected
@@ -55,10 +58,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FfiFriend> dco_decode_list_ffi_friend(dynamic raw);
 
   @protected
+  List<FfiGroup> dco_decode_list_ffi_group(dynamic raw);
+
+  @protected
   List<FfiMessage> dco_decode_list_ffi_message(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  int dco_decode_u_32(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -90,6 +99,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FfiFriend sse_decode_ffi_friend(SseDeserializer deserializer);
 
   @protected
+  FfiGroup sse_decode_ffi_group(SseDeserializer deserializer);
+
+  @protected
   FfiMessage sse_decode_ffi_message(SseDeserializer deserializer);
 
   @protected
@@ -107,10 +119,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<FfiFriend> sse_decode_list_ffi_friend(SseDeserializer deserializer);
 
   @protected
+  List<FfiGroup> sse_decode_list_ffi_group(SseDeserializer deserializer);
+
+  @protected
   List<FfiMessage> sse_decode_list_ffi_message(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
@@ -155,6 +173,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_ffi_friend(FfiFriend self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ffi_group(FfiGroup self, SseSerializer serializer);
+
+  @protected
   void sse_encode_ffi_message(FfiMessage self, SseSerializer serializer);
 
   @protected
@@ -176,6 +197,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_ffi_group(List<FfiGroup> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_ffi_message(
     List<FfiMessage> self,
     SseSerializer serializer,
@@ -186,6 +210,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);

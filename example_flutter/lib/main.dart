@@ -24,6 +24,7 @@ Widget buildAvatar(String url, String name) {
 /// 1. 会话列表页
 class ConversationListPage extends StatefulWidget {
   const ConversationListPage({super.key});
+
   @override
   State<ConversationListPage> createState() => _ConversationListPageState();
 }
@@ -56,13 +57,23 @@ class _ConversationListPageState extends State<ConversationListPage> {
     });
   }
 
-  Future<void> _openChat(String convId, String peerId, String title) async {
+  Future<void> _openChat(
+    String convId,
+    String peerId,
+    int convType,
+    String title,
+  ) async {
     await markConversationRead(conversationId: convId);
     if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ChatPage(conversationId: convId, peerId: peerId, title: title),
+        builder: (_) => ChatPage(
+          conversationId: convId,
+          peerId: peerId,
+          conversationType: convType,
+          title: title,
+        ),
       ),
     );
     final list = await listConversations();
@@ -85,6 +96,16 @@ class _ConversationListPageState extends State<ConversationListPage> {
               },
               child: const Text('好友'),
             ),
+          if (_loggedIn)
+            TextButton(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const GroupListPage()),
+                );
+              },
+              child: const Text('群组'),
+            ),
           TextButton(onPressed: _loginAndSync, child: const Text('登录并同步')),
         ],
       ),
@@ -92,19 +113,33 @@ class _ConversationListPageState extends State<ConversationListPage> {
         itemCount: _convs.length,
         itemBuilder: (_, i) {
           final c = _convs[i];
-          final displayName = c.peerNickname.isNotEmpty ? c.peerNickname : c.peerId;
+          final displayName = c.peerNickname.isNotEmpty
+              ? c.peerNickname
+              : c.peerId;
           return ListTile(
             leading: buildAvatar(c.peerFaceUrl, displayName),
             title: Text(displayName),
-            subtitle: Text(c.latestMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              c.latestMsg,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: c.unreadCount > 0
                 ? CircleAvatar(
-              radius: 12,
-              backgroundColor: Colors.red,
-              child: Text('${c.unreadCount}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-            )
+                    radius: 12,
+                    backgroundColor: Colors.red,
+                    child: Text(
+                      '${c.unreadCount}',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  )
                 : null,
-            onTap: () => _openChat(c.conversationId, c.peerId, displayName),
+            onTap: () => _openChat(
+              c.conversationId,
+              c.peerId,
+              c.conversationType,
+              displayName,
+            ),
           );
         },
       ),
@@ -115,6 +150,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
 /// 2. 好友列表页
 class FriendListPage extends StatefulWidget {
   const FriendListPage({super.key});
+
   @override
   State<FriendListPage> createState() => _FriendListPageState();
 }
@@ -158,13 +194,16 @@ class _FriendListPageState extends State<FriendListPage> {
 /// 3. 聊天详情页
 class ChatPage extends StatefulWidget {
   final String conversationId;
+  final int conversationType;
   final String peerId;
   final String title;
+
   const ChatPage({
     super.key,
     required this.conversationId,
     required this.peerId,
     required this.title,
+    required this.conversationType,
   });
 
   @override
@@ -180,14 +219,18 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _load();
     listenEvents().listen((ev) {
-      if (ev is FfiEvent_NewMessage && ev.msg.conversationId == widget.conversationId) {
+      if (ev is FfiEvent_NewMessage &&
+          ev.msg.conversationId == widget.conversationId) {
         if (mounted) setState(() => _msgs.insert(0, ev.msg));
       }
     });
   }
 
   Future<void> _load() async {
-    final list = await syncAndList(conversationId: widget.conversationId, limit: 30);
+    final list = await syncAndList(
+      conversationId: widget.conversationId,
+      limit: 30,
+    );
     if (mounted) setState(() => _msgs = list);
   }
 
@@ -195,7 +238,11 @@ class _ChatPageState extends State<ChatPage> {
     final text = _ctrl.text.trim();
     if (text.isEmpty) return;
     _ctrl.clear();
-    await sendText(recvId: widget.peerId, text: text);
+    if (widget.conversationType == 3) {
+      await sendGroupText(groupId: widget.peerId, text: text);
+    } else {
+      await sendText(recvId: widget.peerId, text: text);
+    }
     await _load();
   }
 
@@ -228,6 +275,60 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 2.5 群列表页
+class GroupListPage extends StatefulWidget {
+  const GroupListPage({super.key});
+  @override
+  State<GroupListPage> createState() => _GroupListPageState();
+}
+
+class _GroupListPageState extends State<GroupListPage> {
+  List<FfiGroup> _groups = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final list = await getJoinedGroups();
+    if (mounted) setState(() => _groups = list);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('我的群组 (${_groups.length})')),
+      body: ListView.builder(
+        itemCount: _groups.length,
+        itemBuilder: (_, i) {
+          final g = _groups[i];
+          final title = g.groupName.isNotEmpty ? g.groupName : g.groupId;
+          return ListTile(
+            leading: buildAvatar(g.faceUrl, title),
+            title: Text('$title (${g.memberCount}人)'),
+            subtitle: Text('ID: ${g.groupId}'),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatPage(
+                    conversationId: 'sg_${g.groupId}',
+                    peerId: g.groupId,
+                    conversationType: 3,
+                    title: title,
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

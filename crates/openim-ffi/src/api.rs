@@ -5,7 +5,7 @@ use anyhow::Result;
 use flutter_rust_bridge::frb;
 use openim_core::auth::get_user_token;
 use openim_core::db::{LocalDb, StoredConversation, StoredMessage};
-use openim_core::http::{OpenimHttpClient, UserProfile};
+use openim_core::http::{GroupProfile, OpenimHttpClient, UserProfile};
 use openim_core::ws::{Platform, SdkEvent, WsClient, connect};
 use std::collections::HashMap;
 use tokio::sync::RwLock;
@@ -71,6 +71,14 @@ pub struct FfiFriend {
     pub nickname: String,
     pub face_url: String,
     pub remark: String,
+}
+
+/// 暴露给 Flutter 的群组信息
+pub struct FfiGroup {
+    pub group_id: String,
+    pub group_name: String,
+    pub face_url: String,
+    pub member_count: u32,
 }
 
 impl From<StoredConversation> for FfiConversation {
@@ -205,9 +213,33 @@ pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
                 let map: HashMap<String, UserProfile> =
                     users.into_iter().map(|u| (u.user_id.clone(), u)).collect();
                 for c in &mut result {
-                    if let Some(u) = map.get(&c.peer_id) {
-                        c.peer_nickname = u.nickname.clone();
-                        c.peer_face_url = u.face_url.clone();
+                    if c.conversation_type == 1 {
+                        if let Some(u) = map.get(&c.peer_id) {
+                            c.peer_nickname = u.nickname.clone();
+                            c.peer_face_url = u.face_url.clone();
+                        }
+                    }
+                }
+            }
+        }
+        // 收集所有群聊的 peer_id（即 group_id），批量查出群名和群头像
+        let group_ids: Vec<String> = result
+            .iter()
+            .filter(|c| c.conversation_type == 3 && !c.peer_id.is_empty())
+            .map(|c| c.peer_id.clone())
+            .collect();
+        if !group_ids.is_empty() {
+            if let Ok(groups) = http.get_groups_info(&group_ids).await {
+                let map: HashMap<String, GroupProfile> = groups
+                    .into_iter()
+                    .map(|g| (g.group_id.clone(), g))
+                    .collect();
+                for c in &mut result {
+                    if c.conversation_type == 3 {
+                        if let Some(g) = map.get(&c.peer_id) {
+                            c.peer_nickname = g.group_name.clone();
+                            c.peer_face_url = g.face_url.clone();
+                        }
                     }
                 }
             }
@@ -251,6 +283,44 @@ pub async fn get_friend_list() -> Result<Vec<FfiFriend>> {
             nickname: f.friend_user.nickname,
             face_url: f.friend_user.face_url,
             remark: f.remark,
+        })
+        .collect())
+}
+
+/// 8. 发送群聊文本消息，返回服务端生成的 server_msg_id
+pub async fn send_group_text(group_id: String, text: String) -> Result<String> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client.send_group_text_message(&group_id, &text).await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 9. 获取已加入的群列表
+pub async fn get_joined_groups() -> Result<Vec<FfiGroup>> {
+    let (http, user_id) = {
+        let guard = state().read().await;
+        let http = guard
+            .http
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        (http, user_id)
+    };
+
+    let groups = http.get_joined_group_list(&user_id).await?;
+    Ok(groups
+        .into_iter()
+        .map(|g| FfiGroup {
+            group_id: g.group_id,
+            group_name: g.group_name,
+            face_url: g.face_url,
+            member_count: g.member_count,
         })
         .collect())
 }
