@@ -1,21 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'src/rust/api.dart';
 import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init(
-    externalLibrary: ExternalLibrary.open(
-      '/Users/parker/code/self/openimsdk/openim-sdk-rust/target/debug/libopenim_ffi.dylib',
-    ),
-  );
+  await RustLib.init();
   runApp(const MaterialApp(home: ConversationListPage()));
 }
 
 /// 1. 会话列表页
 class ConversationListPage extends StatefulWidget {
   const ConversationListPage({super.key});
+
   @override
   State<ConversationListPage> createState() => _ConversationListPageState();
 }
@@ -52,10 +48,8 @@ class _ConversationListPageState extends State<ConversationListPage> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => ChatPage(
-          conversationId: conv.conversationId,
-          peerId: conv.peerId,
-        ),
+        builder: (_) =>
+            ChatPage(conversationId: conv.conversationId, peerId: conv.peerId),
       ),
     );
     final list = await listConversations();
@@ -77,13 +71,20 @@ class _ConversationListPageState extends State<ConversationListPage> {
           final c = _convs[i];
           return ListTile(
             title: Text('用户 ${c.peerId}'),
-            subtitle: Text(c.latestMsg, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              c.latestMsg,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: c.unreadCount > 0
                 ? CircleAvatar(
-              radius: 12,
-              backgroundColor: Colors.red,
-              child: Text('${c.unreadCount}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-            )
+                    radius: 12,
+                    backgroundColor: Colors.red,
+                    child: Text(
+                      '${c.unreadCount}',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  )
                 : null,
             onTap: () => _openChat(c),
           );
@@ -97,7 +98,12 @@ class _ConversationListPageState extends State<ConversationListPage> {
 class ChatPage extends StatefulWidget {
   final String conversationId;
   final String peerId;
-  const ChatPage({super.key, required this.conversationId, required this.peerId});
+
+  const ChatPage({
+    super.key,
+    required this.conversationId,
+    required this.peerId,
+  });
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -112,14 +118,18 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _load();
     listenEvents().listen((ev) {
-      if (ev is FfiEvent_NewMessage && ev.msg.conversationId == widget.conversationId) {
+      if (ev is FfiEvent_NewMessage &&
+          ev.msg.conversationId == widget.conversationId) {
         if (mounted) setState(() => _msgs.insert(0, ev.msg));
       }
     });
   }
 
   Future<void> _load() async {
-    final list = await syncAndList(conversationId: widget.conversationId, limit: 30);
+    final list = await syncAndList(
+      conversationId: widget.conversationId,
+      limit: 30,
+    );
     if (mounted) setState(() => _msgs = list);
   }
 

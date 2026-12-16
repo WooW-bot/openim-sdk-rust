@@ -1049,21 +1049,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "openim-ffi"
+name = "openim-protocol"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+]
+
+[[package]]
+name = "openim_ffi"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "flutter_rust_bridge",
  "openim-core",
  "tokio",
-]
-
-[[package]]
-name = "openim-protocol"
-version = "0.1.0"
-dependencies = [
- "prost",
- "prost-build",
 ]
 
 [[package]]
