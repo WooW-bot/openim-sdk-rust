@@ -1,17 +1,20 @@
 use std::sync::{Arc, OnceLock};
 
+use crate::frb_generated::StreamSink;
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use openim_core::auth::get_user_token;
 use openim_core::db::{LocalDb, StoredConversation, StoredMessage};
+use openim_core::http::{OpenimHttpClient, UserProfile};
 use openim_core::ws::{Platform, SdkEvent, WsClient, connect};
+use std::collections::HashMap;
 use tokio::sync::RwLock;
-
-use crate::frb_generated::StreamSink;
 
 struct SdkState {
     client: Option<WsClient>,
     db: Option<Arc<LocalDb>>,
+    http: Option<OpenimHttpClient>,
+    user_id: Option<String>,
 }
 
 static STATE: OnceLock<RwLock<SdkState>> = OnceLock::new();
@@ -21,6 +24,8 @@ fn state() -> &'static RwLock<SdkState> {
         RwLock::new(SdkState {
             client: None,
             db: None,
+            http: None,
+            user_id: None,
         })
     })
 }
@@ -54,9 +59,18 @@ pub struct FfiConversation {
     pub conversation_id: String,
     pub conversation_type: i32,
     pub peer_id: String,
+    pub peer_nickname: String,
+    pub peer_face_url: String,
     pub latest_msg: String,
     pub latest_msg_send_time: i64,
     pub unread_count: i64,
+}
+
+pub struct FfiFriend {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub remark: String,
 }
 
 impl From<StoredConversation> for FfiConversation {
@@ -65,6 +79,8 @@ impl From<StoredConversation> for FfiConversation {
             conversation_id: c.conversation_id,
             conversation_type: c.conversation_type,
             peer_id: c.peer_id,
+            peer_nickname: String::new(),
+            peer_face_url: String::new(),
             latest_msg: c.latest_msg,
             latest_msg_send_time: c.latest_msg_send_time,
             unread_count: c.unread_count,
@@ -94,12 +110,15 @@ pub async fn login_and_connect(
 ) -> Result<()> {
     let platform = Platform::Linux;
     let token = get_user_token(&api_addr, "openIM123", "imAdmin", &user_id, platform).await?;
+    let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
     let db = Arc::new(LocalDb::open(&db_path)?);
     let client = connect(&ws_addr, &user_id, &token, platform, Arc::clone(&db)).await?;
 
     let mut guard = state().write().await;
     guard.client = Some(client);
     guard.db = Some(db);
+    guard.http = Some(http);
+    guard.user_id = Some(user_id);
     Ok(())
 }
 
@@ -156,19 +175,46 @@ pub async fn sync_and_list(conversation_id: String, limit: i64) -> Result<Vec<Ff
 
 /// 5. 同步最新消息并返回本地会话列表
 pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-    let db = guard
-        .db
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+    let (list, http) = {
+        let guard = state().read().await;
+        let client = guard
+            .client
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let db = guard
+            .db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        let http = guard.http.clone();
 
-    client.sync_messages().await?;
-    let list = db.list_conversations()?;
-    Ok(list.into_iter().map(FfiConversation::from).collect())
+        client.sync_messages().await?;
+        (db.list_conversations()?, http)
+    };
+
+    let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
+
+    // 收集所有单聊的 peer_id，一次性批量查出昵称和头像
+    if let Some(http) = http {
+        let peer_ids: Vec<String> = result
+            .iter()
+            .filter(|c| c.conversation_type == 1 && !c.peer_id.is_empty())
+            .map(|c| c.peer_id.clone())
+            .collect();
+        if !peer_ids.is_empty() {
+            if let Ok(users) = http.get_users_info(&peer_ids).await {
+                let map: HashMap<String, UserProfile> =
+                    users.into_iter().map(|u| (u.user_id.clone(), u)).collect();
+                for c in &mut result {
+                    if let Some(u) = map.get(&c.peer_id) {
+                        c.peer_nickname = u.nickname.clone();
+                        c.peer_face_url = u.face_url.clone();
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(result)
 }
 
 /// 6. 清零指定会话的未读数
@@ -180,4 +226,31 @@ pub async fn mark_conversation_read(conversation_id: String) -> Result<()> {
         .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
     db.clear_unread(&conversation_id)?;
     Ok(())
+}
+
+/// 7. 获取好友列表
+pub async fn get_friend_list() -> Result<Vec<FfiFriend>> {
+    let (http, user_id) = {
+        let guard = state().read().await;
+        let http = guard
+            .http
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        (http, user_id)
+    };
+
+    let friends = http.get_friend_list(&user_id).await?;
+    Ok(friends
+        .into_iter()
+        .map(|f| FfiFriend {
+            user_id: f.friend_user.user_id,
+            nickname: f.friend_user.nickname,
+            face_url: f.friend_user.face_url,
+            remark: f.remark,
+        })
+        .collect())
 }

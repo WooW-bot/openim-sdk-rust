@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 8342721;
+  int get rustContentHash => 948199475;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -78,6 +78,8 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<List<FfiFriend>> crateApiGetFriendList();
+
   Future<void> crateApiInitApp();
 
   Future<List<FfiConversation>> crateApiListConversations();
@@ -113,7 +115,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<void> crateApiInitApp() {
+  Future<List<FfiFriend>> crateApiGetFriendList() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -122,6 +124,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             generalizedFrbRustBinding,
             serializer,
             funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_friend,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetFriendListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetFriendListConstMeta =>
+      const TaskConstMeta(debugName: "get_friend_list", argNames: []);
+
+  @override
+  Future<void> crateApiInitApp() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
             port: port_,
           );
         },
@@ -148,7 +177,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 3,
             port: port_,
           );
         },
@@ -178,7 +207,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 3,
+              funcId: 4,
               port: port_,
             );
           },
@@ -216,7 +245,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -246,7 +275,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 5,
+            funcId: 6,
             port: port_,
           );
         },
@@ -281,7 +310,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 7,
             port: port_,
           );
         },
@@ -313,7 +342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -361,15 +390,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FfiConversation dco_decode_ffi_conversation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return FfiConversation(
       conversationId: dco_decode_String(arr[0]),
       conversationType: dco_decode_i_32(arr[1]),
       peerId: dco_decode_String(arr[2]),
-      latestMsg: dco_decode_String(arr[3]),
-      latestMsgSendTime: dco_decode_i_64(arr[4]),
-      unreadCount: dco_decode_i_64(arr[5]),
+      peerNickname: dco_decode_String(arr[3]),
+      peerFaceUrl: dco_decode_String(arr[4]),
+      latestMsg: dco_decode_String(arr[5]),
+      latestMsgSendTime: dco_decode_i_64(arr[6]),
+      unreadCount: dco_decode_i_64(arr[7]),
     );
   }
 
@@ -388,6 +419,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       default:
         throw Exception("unreachable");
     }
+  }
+
+  @protected
+  FfiFriend dco_decode_ffi_friend(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return FfiFriend(
+      userId: dco_decode_String(arr[0]),
+      nickname: dco_decode_String(arr[1]),
+      faceUrl: dco_decode_String(arr[2]),
+      remark: dco_decode_String(arr[3]),
+    );
   }
 
   @protected
@@ -423,6 +468,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<FfiConversation> dco_decode_list_ffi_conversation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_conversation).toList();
+  }
+
+  @protected
+  List<FfiFriend> dco_decode_list_ffi_friend(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_friend).toList();
   }
 
   @protected
@@ -483,6 +534,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_conversationId = sse_decode_String(deserializer);
     var var_conversationType = sse_decode_i_32(deserializer);
     var var_peerId = sse_decode_String(deserializer);
+    var var_peerNickname = sse_decode_String(deserializer);
+    var var_peerFaceUrl = sse_decode_String(deserializer);
     var var_latestMsg = sse_decode_String(deserializer);
     var var_latestMsgSendTime = sse_decode_i_64(deserializer);
     var var_unreadCount = sse_decode_i_64(deserializer);
@@ -490,6 +543,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       conversationId: var_conversationId,
       conversationType: var_conversationType,
       peerId: var_peerId,
+      peerNickname: var_peerNickname,
+      peerFaceUrl: var_peerFaceUrl,
       latestMsg: var_latestMsg,
       latestMsgSendTime: var_latestMsgSendTime,
       unreadCount: var_unreadCount,
@@ -513,6 +568,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       default:
         throw UnimplementedError('');
     }
+  }
+
+  @protected
+  FfiFriend sse_decode_ffi_friend(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_nickname = sse_decode_String(deserializer);
+    var var_faceUrl = sse_decode_String(deserializer);
+    var var_remark = sse_decode_String(deserializer);
+    return FfiFriend(
+      userId: var_userId,
+      nickname: var_nickname,
+      faceUrl: var_faceUrl,
+      remark: var_remark,
+    );
   }
 
   @protected
@@ -558,6 +628,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <FfiConversation>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_ffi_conversation(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FfiFriend> sse_decode_list_ffi_friend(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiFriend>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_friend(deserializer));
     }
     return ans_;
   }
@@ -648,6 +730,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.conversationId, serializer);
     sse_encode_i_32(self.conversationType, serializer);
     sse_encode_String(self.peerId, serializer);
+    sse_encode_String(self.peerNickname, serializer);
+    sse_encode_String(self.peerFaceUrl, serializer);
     sse_encode_String(self.latestMsg, serializer);
     sse_encode_i_64(self.latestMsgSendTime, serializer);
     sse_encode_i_64(self.unreadCount, serializer);
@@ -666,6 +750,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_i_32(2, serializer);
         sse_encode_box_autoadd_ffi_message(msg, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_ffi_friend(FfiFriend self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.nickname, serializer);
+    sse_encode_String(self.faceUrl, serializer);
+    sse_encode_String(self.remark, serializer);
   }
 
   @protected
@@ -701,6 +794,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_ffi_conversation(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ffi_friend(
+    List<FfiFriend> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_friend(item, serializer);
     }
   }
 

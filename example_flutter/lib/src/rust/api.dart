@@ -50,10 +50,16 @@ Future<void> markConversationRead({required String conversationId}) => RustLib
     .api
     .crateApiMarkConversationRead(conversationId: conversationId);
 
+/// 7. 获取好友列表
+Future<List<FfiFriend>> getFriendList() =>
+    RustLib.instance.api.crateApiGetFriendList();
+
 class FfiConversation {
   final String conversationId;
   final int conversationType;
   final String peerId;
+  final String peerNickname;
+  final String peerFaceUrl;
   final String latestMsg;
   final PlatformInt64 latestMsgSendTime;
   final PlatformInt64 unreadCount;
@@ -62,6 +68,8 @@ class FfiConversation {
     required this.conversationId,
     required this.conversationType,
     required this.peerId,
+    required this.peerNickname,
+    required this.peerFaceUrl,
     required this.latestMsg,
     required this.latestMsgSendTime,
     required this.unreadCount,
@@ -72,6 +80,8 @@ class FfiConversation {
       conversationId.hashCode ^
       conversationType.hashCode ^
       peerId.hashCode ^
+      peerNickname.hashCode ^
+      peerFaceUrl.hashCode ^
       latestMsg.hashCode ^
       latestMsgSendTime.hashCode ^
       unreadCount.hashCode;
@@ -84,6 +94,8 @@ class FfiConversation {
           conversationId == other.conversationId &&
           conversationType == other.conversationType &&
           peerId == other.peerId &&
+          peerNickname == other.peerNickname &&
+          peerFaceUrl == other.peerFaceUrl &&
           latestMsg == other.latestMsg &&
           latestMsgSendTime == other.latestMsgSendTime &&
           unreadCount == other.unreadCount;
@@ -98,6 +110,34 @@ sealed class FfiEvent with _$FfiEvent {
       FfiEvent_Disconnected;
   const factory FfiEvent.newMessage({required FfiMessage msg}) =
       FfiEvent_NewMessage;
+}
+
+class FfiFriend {
+  final String userId;
+  final String nickname;
+  final String faceUrl;
+  final String remark;
+
+  const FfiFriend({
+    required this.userId,
+    required this.nickname,
+    required this.faceUrl,
+    required this.remark,
+  });
+
+  @override
+  int get hashCode =>
+      userId.hashCode ^ nickname.hashCode ^ faceUrl.hashCode ^ remark.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiFriend &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          nickname == other.nickname &&
+          faceUrl == other.faceUrl &&
+          remark == other.remark;
 }
 
 /// 暴露给 Flutter 的消息结构（纯值类型，FRB 会自动生成对应的 Dart class）
