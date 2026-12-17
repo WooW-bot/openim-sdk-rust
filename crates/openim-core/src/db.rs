@@ -83,6 +83,38 @@ pub struct VersionSyncRecord {
     pub version: u64,
 }
 
+/// 本地缓存的好友申请记录
+#[derive(Debug, Clone)]
+pub struct StoredFriendRequest {
+    pub from_user_id: String,
+    pub from_nickname: String,
+    pub from_face_url: String,
+    pub to_user_id: String,
+    pub to_nickname: String,
+    pub to_face_url: String,
+    pub handle_result: i32,
+    pub req_msg: String,
+    pub create_time: i64,
+    pub handle_msg: String,
+    pub handle_time: i64,
+}
+
+/// 本地缓存的进群申请记录
+#[derive(Debug, Clone)]
+pub struct StoredGroupRequest {
+    pub group_id: String,
+    pub group_name: String,
+    pub group_face_url: String,
+    pub user_id: String,
+    pub nickname: String,
+    pub user_face_url: String,
+    pub handle_result: i32,
+    pub req_msg: String,
+    pub handle_msg: String,
+    pub req_time: i64,
+    pub handle_time: i64,
+}
+
 impl LocalDb {
     /// 打开数据库并初始化表结构
     pub fn open(path: &str) -> Result<Self> {
@@ -152,6 +184,34 @@ impl LocalDb {
                 version_id TEXT NOT NULL DEFAULT '',
                 version INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (table_name, entity_id)
+            );
+            CREATE TABLE IF NOT EXISTS local_friend_requests (
+                from_user_id TEXT NOT NULL,
+                from_nickname TEXT NOT NULL,
+                from_face_url TEXT NOT NULL,
+                to_user_id TEXT NOT NULL,
+                to_nickname TEXT NOT NULL,
+                to_face_url TEXT NOT NULL,
+                handle_result INTEGER NOT NULL DEFAULT 0,
+                req_msg TEXT NOT NULL,
+                create_time INTEGER NOT NULL DEFAULT 0,
+                handle_msg TEXT NOT NULL,
+                handle_time INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (from_user_id, to_user_id)
+            );
+            CREATE TABLE IF NOT EXISTS local_group_requests (
+                group_id TEXT NOT NULL,
+                group_name TEXT NOT NULL,
+                group_face_url TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                nickname TEXT NOT NULL,
+                user_face_url TEXT NOT NULL,
+                handle_result INTEGER NOT NULL DEFAULT 0,
+                req_msg TEXT NOT NULL,
+                handle_msg TEXT NOT NULL,
+                req_time INTEGER NOT NULL DEFAULT 0,
+                handle_time INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (group_id, user_id)
             );
             ",
         )?;
@@ -844,6 +904,185 @@ impl LocalDb {
         )?;
         Ok(())
     }
+
+    /// 增量插入或更新本地群成员缓存
+    pub fn upsert_group_members(&self, members: &[StoredGroupMember]) -> Result<()> {
+        if members.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_group_members
+                 (group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(group_id, user_id) DO UPDATE SET
+                   role_level = excluded.role_level,
+                   nickname = excluded.nickname,
+                   face_url = excluded.face_url,
+                   mute_end_time = excluded.mute_end_time",
+            )?;
+            for m in members {
+                stmt.execute(params![
+                    m.group_id,
+                    m.user_id,
+                    m.role_level,
+                    m.join_time,
+                    m.nickname,
+                    m.face_url,
+                    m.mute_end_time
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 增量删除指定群的群成员缓存
+    pub fn delete_group_members(&self, group_id: &str, user_ids: &[String]) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "DELETE FROM local_group_members WHERE group_id = ?1 AND user_id = ?2",
+            )?;
+            for uid in user_ids {
+                stmt.execute(params![group_id, uid])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 全量替换本地收到的好友申请缓存
+    pub fn replace_friend_requests(&self, reqs: &[StoredFriendRequest]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_friend_requests", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_friend_requests
+                 (from_user_id, from_nickname, from_face_url, to_user_id, to_nickname, to_face_url,
+                  handle_result, req_msg, create_time, handle_msg, handle_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            for r in reqs {
+                stmt.execute(params![
+                    r.from_user_id,
+                    r.from_nickname,
+                    r.from_face_url,
+                    r.to_user_id,
+                    r.to_nickname,
+                    r.to_face_url,
+                    r.handle_result,
+                    r.req_msg,
+                    r.create_time,
+                    r.handle_msg,
+                    r.handle_time
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的好友申请列表
+    pub fn list_friend_requests(&self) -> Result<Vec<StoredFriendRequest>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT from_user_id, from_nickname, from_face_url, to_user_id, to_nickname, to_face_url,
+                    handle_result, req_msg, create_time, handle_msg, handle_time
+             FROM local_friend_requests
+             ORDER BY create_time DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredFriendRequest {
+                from_user_id: row.get(0)?,
+                from_nickname: row.get(1)?,
+                from_face_url: row.get(2)?,
+                to_user_id: row.get(3)?,
+                to_nickname: row.get(4)?,
+                to_face_url: row.get(5)?,
+                handle_result: row.get(6)?,
+                req_msg: row.get(7)?,
+                create_time: row.get(8)?,
+                handle_msg: row.get(9)?,
+                handle_time: row.get(10)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 全量替换本地收到的进群申请缓存
+    pub fn replace_group_requests(&self, reqs: &[StoredGroupRequest]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_group_requests", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_group_requests
+                 (group_id, group_name, group_face_url, user_id, nickname, user_face_url,
+                  handle_result, req_msg, handle_msg, req_time, handle_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            )?;
+            for r in reqs {
+                stmt.execute(params![
+                    r.group_id,
+                    r.group_name,
+                    r.group_face_url,
+                    r.user_id,
+                    r.nickname,
+                    r.user_face_url,
+                    r.handle_result,
+                    r.req_msg,
+                    r.handle_msg,
+                    r.req_time,
+                    r.handle_time
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的进群申请列表
+    pub fn list_group_requests(&self) -> Result<Vec<StoredGroupRequest>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT group_id, group_name, group_face_url, user_id, nickname, user_face_url,
+                    handle_result, req_msg, handle_msg, req_time, handle_time
+             FROM local_group_requests
+             ORDER BY req_time DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredGroupRequest {
+                group_id: row.get(0)?,
+                group_name: row.get(1)?,
+                group_face_url: row.get(2)?,
+                user_id: row.get(3)?,
+                nickname: row.get(4)?,
+                user_face_url: row.get(5)?,
+                handle_result: row.get(6)?,
+                req_msg: row.get(7)?,
+                handle_msg: row.get(8)?,
+                req_time: row.get(9)?,
+                handle_time: row.get(10)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
 }
 
 #[cfg(test)]
@@ -1085,5 +1324,71 @@ mod tests {
         let members = db.list_group_members("g1").unwrap();
         assert_eq!(members.len(), 2);
         assert_eq!(members[0].user_id, "u1");
+    }
+
+    #[test]
+    fn friend_and_group_requests_and_member_incremental() {
+        let db = LocalDb::open(":memory:").unwrap();
+
+        db.upsert_group_members(&[StoredGroupMember {
+            group_id: "g1".into(),
+            user_id: "u1".into(),
+            role_level: 60,
+            join_time: 100,
+            nickname: "Admin".into(),
+            face_url: "".into(),
+            mute_end_time: 0,
+        }])
+        .unwrap();
+        db.upsert_group_members(&[StoredGroupMember {
+            group_id: "g1".into(),
+            user_id: "u2".into(),
+            role_level: 20,
+            join_time: 200,
+            nickname: "User2".into(),
+            face_url: "".into(),
+            mute_end_time: 0,
+        }])
+        .unwrap();
+        db.delete_group_members("g1", &["u2".into()]).unwrap();
+        let members = db.list_group_members("g1").unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].user_id, "u1");
+
+        db.replace_friend_requests(&[StoredFriendRequest {
+            from_user_id: "u2".into(),
+            from_nickname: "Bob".into(),
+            from_face_url: "".into(),
+            to_user_id: "u1".into(),
+            to_nickname: "Alice".into(),
+            to_face_url: "".into(),
+            handle_result: 0,
+            req_msg: "hi".into(),
+            create_time: 500,
+            handle_msg: "".into(),
+            handle_time: 0,
+        }])
+        .unwrap();
+        let f_reqs = db.list_friend_requests().unwrap();
+        assert_eq!(f_reqs.len(), 1);
+        assert_eq!(f_reqs[0].req_msg, "hi");
+
+        db.replace_group_requests(&[StoredGroupRequest {
+            group_id: "g1".into(),
+            group_name: "Rust".into(),
+            group_face_url: "".into(),
+            user_id: "u3".into(),
+            nickname: "Carol".into(),
+            user_face_url: "".into(),
+            handle_result: 0,
+            req_msg: "join".into(),
+            handle_msg: "".into(),
+            req_time: 600,
+            handle_time: 0,
+        }])
+        .unwrap();
+        let g_reqs = db.list_group_requests().unwrap();
+        assert_eq!(g_reqs.len(), 1);
+        assert_eq!(g_reqs[0].user_id, "u3");
     }
 }

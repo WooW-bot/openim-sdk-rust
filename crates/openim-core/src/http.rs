@@ -1022,6 +1022,53 @@ impl OpenimHttpClient {
         self.post("/group/get_incremental_join_groups", &body)
             .await
     }
+
+    /// 批量增量同步群成员（/group/get_incremental_group_members_batch）
+    pub async fn get_incremental_group_members_batch(
+        &self,
+        group_id: &str,
+        version_id: &str,
+        version: u64,
+    ) -> Result<IncrementalGroupMembersResp> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BatchResp {
+            #[serde(default)]
+            resp_list: Vec<IncrementalGroupMembersResp>,
+        }
+
+        let body = serde_json::json!({
+            "reqList": [{
+                "groupID": group_id,
+                "versionID": version_id,
+                "version": version,
+            }]
+        });
+        let mut res: BatchResp = self
+            .post("/group/get_incremental_group_members_batch", &body)
+            .await?;
+        res.resp_list
+            .pop()
+            .ok_or_else(|| anyhow::anyhow!("empty respList for group {group_id}"))
+    }
+}
+
+/// 群成员增量同步响应
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncrementalGroupMembersResp {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(rename = "versionID", default)]
+    pub version_id: String,
+    #[serde(default)]
+    pub full: bool,
+    #[serde(default)]
+    pub delete: Vec<String>,
+    #[serde(default)]
+    pub insert: Vec<GroupMemberProfile>,
+    #[serde(default)]
+    pub update: Vec<GroupMemberProfile>,
 }
 
 /// 好友增量同步响应

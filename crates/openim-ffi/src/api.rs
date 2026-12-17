@@ -15,6 +15,7 @@ use openim_core::message::{
 };
 use openim_core::ws::{
     LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
+    sync_group_members_cache,
 };
 use std::collections::HashMap;
 use tokio::sync::RwLock;
@@ -1583,6 +1584,57 @@ pub async fn get_local_group_member_list(group_id: String) -> Result<Vec<FfiGrou
             nickname: m.nickname,
             face_url: m.face_url,
             mute_end_time: m.mute_end_time,
+        })
+        .collect())
+}
+
+/// 74. 增量同步指定群组的群成员到本地缓存
+pub async fn sync_group_members(group_id: String) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    let db = get_db().await?;
+    sync_group_members_cache(&http, &db, &group_id).await
+}
+
+/// 75. 从本地缓存读取收到的好友申请列表（离线可用）
+pub async fn get_local_recv_friend_application_list() -> Result<Vec<FfiFriendApplication>> {
+    let db = get_db().await?;
+    let list = db.list_friend_requests()?;
+    Ok(list
+        .into_iter()
+        .map(|r| FfiFriendApplication {
+            from_user_id: r.from_user_id,
+            from_nickname: r.from_nickname,
+            from_face_url: r.from_face_url,
+            to_user_id: r.to_user_id,
+            to_nickname: r.to_nickname,
+            to_face_url: r.to_face_url,
+            handle_result: r.handle_result,
+            req_msg: r.req_msg,
+            create_time: r.create_time,
+            handle_msg: r.handle_msg,
+            handle_time: r.handle_time,
+        })
+        .collect())
+}
+
+/// 76. 从本地缓存读取收到的进群申请列表（离线可用）
+pub async fn get_local_recv_group_application_list() -> Result<Vec<FfiGroupApplication>> {
+    let db = get_db().await?;
+    let list = db.list_group_requests()?;
+    Ok(list
+        .into_iter()
+        .map(|r| FfiGroupApplication {
+            group_id: r.group_id,
+            group_name: r.group_name,
+            group_face_url: r.group_face_url,
+            user_id: r.user_id,
+            nickname: r.nickname,
+            user_face_url: r.user_face_url,
+            handle_result: r.handle_result,
+            req_msg: r.req_msg,
+            handle_msg: r.handle_msg,
+            req_time: r.req_time,
+            handle_time: r.handle_time,
         })
         .collect())
 }

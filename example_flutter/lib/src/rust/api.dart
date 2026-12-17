@@ -587,6 +587,33 @@ Future<void> subscribeUsersStatus({required List<String> userIds}) =>
 Future<void> unsubscribeUsersStatus({required List<String> userIds}) =>
     RustLib.instance.api.crateApiUnsubscribeUsersStatus(userIds: userIds);
 
+/// 71. 发送高级富文本消息（content_type = 117）
+Future<String> sendAdvancedText({
+  required int conversationType,
+  required String targetId,
+  required String text,
+}) => RustLib.instance.api.crateApiSendAdvancedText(
+  conversationType: conversationType,
+  targetId: targetId,
+  text: text,
+);
+
+/// 72. 发送 Markdown 消息（content_type = 118）
+Future<String> sendMarkdown({
+  required int conversationType,
+  required String targetId,
+  required String content,
+}) => RustLib.instance.api.crateApiSendMarkdown(
+  conversationType: conversationType,
+  targetId: targetId,
+  content: content,
+);
+
+/// 73. 从本地缓存读取群成员列表（离线可用）
+Future<List<FfiGroupMember>> getLocalGroupMemberList({
+  required String groupId,
+}) => RustLib.instance.api.crateApiGetLocalGroupMemberList(groupId: groupId);
+
 /// 暴露给 Flutter 的黑名单用户信息
 class FfiBlackInfo {
   final String userId;
@@ -717,6 +744,13 @@ sealed class FfiEvent with _$FfiEvent {
     required String userId,
     required Int32List platformIds,
   }) = FfiEvent_UserOnlineStatusChanged;
+  const factory FfiEvent.streamMsg({
+    required String conversationId,
+    required String clientMsgId,
+    required PlatformInt64 startIndex,
+    required List<String> packets,
+    required bool end,
+  }) = FfiEvent_StreamMsg;
 }
 
 class FfiFriend {

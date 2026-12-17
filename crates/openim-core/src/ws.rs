@@ -22,7 +22,10 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-use crate::db::{LocalDb, StoredBlack, StoredConversation, StoredFriend, StoredGroup, StoredMessage};
+use crate::db::{
+    LocalDb, StoredBlack, StoredConversation, StoredFriend, StoredFriendRequest, StoredGroup,
+    StoredGroupMember, StoredGroupRequest, StoredMessage,
+};
 use crate::http::OpenimHttpClient;
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -755,9 +758,13 @@ fn handle_binary_msg(
         return false;
     }
 
-    // 2. 检查服务端业务错误码
+    // 2. 检查服务端业务错误码（1501..=1506 为 Token 失效/过期/被踢错误）
     if resp.err_code != 0 {
         eprintln!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
+        if (1501..=1506).contains(&resp.err_code) {
+            let _ = event_tx.send(SdkEvent::UserTokenExpired);
+            return true;
+        }
         return false;
     }
 
@@ -1053,10 +1060,131 @@ pub async fn sync_groups_cache(
     Ok(())
 }
 
-/// 全量刷新好友、黑名单与群组本地缓存
+/// 增量同步指定群组的群成员到本地 SQLite
+pub async fn sync_group_members_cache(
+    http: &OpenimHttpClient,
+    db: &LocalDb,
+    group_id: &str,
+) -> Result<()> {
+    let ver = db.get_version_sync("group_members", group_id)?;
+    let inc = http
+        .get_incremental_group_members_batch(group_id, &ver.version_id, ver.version)
+        .await;
+    match inc {
+        Ok(resp) if !resp.full => {
+            if !resp.delete.is_empty() {
+                db.delete_group_members(group_id, &resp.delete)?;
+            }
+            let upserts: Vec<StoredGroupMember> = resp
+                .insert
+                .into_iter()
+                .chain(resp.update.into_iter())
+                .map(|m| StoredGroupMember {
+                    group_id: m.group_id,
+                    user_id: m.user_id,
+                    role_level: m.role_level,
+                    join_time: m.join_time,
+                    nickname: m.nickname,
+                    face_url: m.face_url,
+                    mute_end_time: m.mute_end_time,
+                })
+                .collect();
+            db.upsert_group_members(&upserts)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("group_members", group_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Ok(resp) => {
+            let members = http.get_group_member_list(group_id, 0, 1, 200).await?;
+            let stored: Vec<StoredGroupMember> = members
+                .into_iter()
+                .map(|m| StoredGroupMember {
+                    group_id: m.group_id,
+                    user_id: m.user_id,
+                    role_level: m.role_level,
+                    join_time: m.join_time,
+                    nickname: m.nickname,
+                    face_url: m.face_url,
+                    mute_end_time: m.mute_end_time,
+                })
+                .collect();
+            db.replace_group_members(group_id, &stored)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("group_members", group_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Err(_) => {
+            let members = http.get_group_member_list(group_id, 0, 1, 200).await?;
+            let stored: Vec<StoredGroupMember> = members
+                .into_iter()
+                .map(|m| StoredGroupMember {
+                    group_id: m.group_id,
+                    user_id: m.user_id,
+                    role_level: m.role_level,
+                    join_time: m.join_time,
+                    nickname: m.nickname,
+                    face_url: m.face_url,
+                    mute_end_time: m.mute_end_time,
+                })
+                .collect();
+            db.replace_group_members(group_id, &stored)?;
+        }
+    }
+    Ok(())
+}
+
+/// 同步收到的好友申请与进群申请到本地 SQLite
+pub async fn sync_requests_cache(
+    http: &OpenimHttpClient,
+    db: &LocalDb,
+    user_id: &str,
+) -> Result<()> {
+    if let Ok(f_reqs) = http.get_recv_friend_application_list(user_id).await {
+        let stored: Vec<StoredFriendRequest> = f_reqs
+            .into_iter()
+            .map(|r| StoredFriendRequest {
+                from_user_id: r.from_user_id,
+                from_nickname: r.from_nickname,
+                from_face_url: r.from_face_url,
+                to_user_id: r.to_user_id,
+                to_nickname: r.to_nickname,
+                to_face_url: r.to_face_url,
+                handle_result: r.handle_result,
+                req_msg: r.req_msg,
+                create_time: r.create_time,
+                handle_msg: r.handle_msg,
+                handle_time: r.handle_time,
+            })
+            .collect();
+        let _ = db.replace_friend_requests(&stored);
+    }
+    if let Ok(g_reqs) = http.get_recv_group_application_list(user_id).await {
+        let stored: Vec<StoredGroupRequest> = g_reqs
+            .into_iter()
+            .map(|r| StoredGroupRequest {
+                group_id: r.group_id,
+                group_name: r.group_name,
+                group_face_url: r.group_face_url,
+                user_id: r.user_id,
+                nickname: r.nickname,
+                user_face_url: r.user_face_url,
+                handle_result: r.handle_result,
+                req_msg: r.req_msg,
+                handle_msg: r.handle_msg,
+                req_time: r.req_time,
+                handle_time: r.handle_time,
+            })
+            .collect();
+        let _ = db.replace_group_requests(&stored);
+    }
+    Ok(())
+}
+
+/// 全量刷新好友、黑名单、群组与申请记录本地缓存
 pub async fn sync_all_caches(http: &OpenimHttpClient, db: &LocalDb, user_id: &str) -> Result<()> {
     let _ = sync_friends_and_blacks(http, db, user_id).await;
     let _ = sync_groups_cache(http, db, user_id).await;
+    let _ = sync_requests_cache(http, db, user_id).await;
     Ok(())
 }
 
@@ -1274,5 +1402,17 @@ mod tests {
             }
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn token_expired_error_stops_loop() {
+        let db = Arc::new(LocalDb::open(":memory:").unwrap());
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, mut rx) = broadcast::channel::<SdkEvent>(8);
+
+        let err_frame = br#"{"reqIdentifier":2001,"errCode":1501,"errMsg":"token expired","msgIncr":"m1","operationID":"op1","data":""}"#;
+        let should_stop = handle_binary_msg(err_frame, &pending, &db, &tx, "u1", None);
+        assert!(should_stop);
+        assert!(matches!(rx.try_recv().unwrap(), SdkEvent::UserTokenExpired));
     }
 }
