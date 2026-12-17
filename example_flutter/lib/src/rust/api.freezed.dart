@@ -55,7 +55,7 @@ extension FfiEventPatterns on FfiEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult Function( FfiEvent_NewMessage value)?  newMessage,TResult Function( FfiEvent_MsgRevoked value)?  msgRevoked,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult Function( FfiEvent_NewMessage value)?  newMessage,TResult Function( FfiEvent_MsgRevoked value)?  msgRevoked,TResult Function( FfiEvent_FriendChanged value)?  friendChanged,TResult Function( FfiEvent_GroupChanged value)?  groupChanged,TResult Function( FfiEvent_Notification value)?  notification,TResult Function( FfiEvent_UserOnlineStatusChanged value)?  userOnlineStatusChanged,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
@@ -64,7 +64,11 @@ return disconnected(_that);case FfiEvent_KickedOffline() when kickedOffline != n
 return kickedOffline(_that);case FfiEvent_UserTokenExpired() when userTokenExpired != null:
 return userTokenExpired(_that);case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
-return msgRevoked(_that);case _:
+return msgRevoked(_that);case FfiEvent_FriendChanged() when friendChanged != null:
+return friendChanged(_that);case FfiEvent_GroupChanged() when groupChanged != null:
+return groupChanged(_that);case FfiEvent_Notification() when notification != null:
+return notification(_that);case FfiEvent_UserOnlineStatusChanged() when userOnlineStatusChanged != null:
+return userOnlineStatusChanged(_that);case _:
   return orElse();
 
 }
@@ -82,7 +86,7 @@ return msgRevoked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_KickedOffline value)  kickedOffline,required TResult Function( FfiEvent_UserTokenExpired value)  userTokenExpired,required TResult Function( FfiEvent_NewMessage value)  newMessage,required TResult Function( FfiEvent_MsgRevoked value)  msgRevoked,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_KickedOffline value)  kickedOffline,required TResult Function( FfiEvent_UserTokenExpired value)  userTokenExpired,required TResult Function( FfiEvent_NewMessage value)  newMessage,required TResult Function( FfiEvent_MsgRevoked value)  msgRevoked,required TResult Function( FfiEvent_FriendChanged value)  friendChanged,required TResult Function( FfiEvent_GroupChanged value)  groupChanged,required TResult Function( FfiEvent_Notification value)  notification,required TResult Function( FfiEvent_UserOnlineStatusChanged value)  userOnlineStatusChanged,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
@@ -91,7 +95,11 @@ return disconnected(_that);case FfiEvent_KickedOffline():
 return kickedOffline(_that);case FfiEvent_UserTokenExpired():
 return userTokenExpired(_that);case FfiEvent_NewMessage():
 return newMessage(_that);case FfiEvent_MsgRevoked():
-return msgRevoked(_that);}
+return msgRevoked(_that);case FfiEvent_FriendChanged():
+return friendChanged(_that);case FfiEvent_GroupChanged():
+return groupChanged(_that);case FfiEvent_Notification():
+return notification(_that);case FfiEvent_UserOnlineStatusChanged():
+return userOnlineStatusChanged(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -105,7 +113,7 @@ return msgRevoked(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult? Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult? Function( FfiEvent_NewMessage value)?  newMessage,TResult? Function( FfiEvent_MsgRevoked value)?  msgRevoked,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult? Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult? Function( FfiEvent_NewMessage value)?  newMessage,TResult? Function( FfiEvent_MsgRevoked value)?  msgRevoked,TResult? Function( FfiEvent_FriendChanged value)?  friendChanged,TResult? Function( FfiEvent_GroupChanged value)?  groupChanged,TResult? Function( FfiEvent_Notification value)?  notification,TResult? Function( FfiEvent_UserOnlineStatusChanged value)?  userOnlineStatusChanged,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
@@ -114,7 +122,11 @@ return disconnected(_that);case FfiEvent_KickedOffline() when kickedOffline != n
 return kickedOffline(_that);case FfiEvent_UserTokenExpired() when userTokenExpired != null:
 return userTokenExpired(_that);case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
-return msgRevoked(_that);case _:
+return msgRevoked(_that);case FfiEvent_FriendChanged() when friendChanged != null:
+return friendChanged(_that);case FfiEvent_GroupChanged() when groupChanged != null:
+return groupChanged(_that);case FfiEvent_Notification() when notification != null:
+return notification(_that);case FfiEvent_UserOnlineStatusChanged() when userOnlineStatusChanged != null:
+return userOnlineStatusChanged(_that);case _:
   return null;
 
 }
@@ -131,7 +143,7 @@ return msgRevoked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function()?  kickedOffline,TResult Function()?  userTokenExpired,TResult Function( FfiMessage msg)?  newMessage,TResult Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function()?  kickedOffline,TResult Function()?  userTokenExpired,TResult Function( FfiMessage msg)?  newMessage,TResult Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,TResult Function( int contentType,  String detail)?  friendChanged,TResult Function( int contentType,  String detail)?  groupChanged,TResult Function( int contentType,  String detail)?  notification,TResult Function( String userId,  Int32List platformIds)?  userOnlineStatusChanged,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
@@ -139,7 +151,11 @@ return disconnected(_that.reason);case FfiEvent_KickedOffline() when kickedOffli
 return kickedOffline();case FfiEvent_UserTokenExpired() when userTokenExpired != null:
 return userTokenExpired();case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
-return msgRevoked(_that.conversationId,_that.seq);case _:
+return msgRevoked(_that.conversationId,_that.seq);case FfiEvent_FriendChanged() when friendChanged != null:
+return friendChanged(_that.contentType,_that.detail);case FfiEvent_GroupChanged() when groupChanged != null:
+return groupChanged(_that.contentType,_that.detail);case FfiEvent_Notification() when notification != null:
+return notification(_that.contentType,_that.detail);case FfiEvent_UserOnlineStatusChanged() when userOnlineStatusChanged != null:
+return userOnlineStatusChanged(_that.userId,_that.platformIds);case _:
   return orElse();
 
 }
@@ -157,7 +173,7 @@ return msgRevoked(_that.conversationId,_that.seq);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function()  kickedOffline,required TResult Function()  userTokenExpired,required TResult Function( FfiMessage msg)  newMessage,required TResult Function( String conversationId,  PlatformInt64 seq)  msgRevoked,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function()  kickedOffline,required TResult Function()  userTokenExpired,required TResult Function( FfiMessage msg)  newMessage,required TResult Function( String conversationId,  PlatformInt64 seq)  msgRevoked,required TResult Function( int contentType,  String detail)  friendChanged,required TResult Function( int contentType,  String detail)  groupChanged,required TResult Function( int contentType,  String detail)  notification,required TResult Function( String userId,  Int32List platformIds)  userOnlineStatusChanged,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
 return connected();case FfiEvent_Disconnected():
@@ -165,7 +181,11 @@ return disconnected(_that.reason);case FfiEvent_KickedOffline():
 return kickedOffline();case FfiEvent_UserTokenExpired():
 return userTokenExpired();case FfiEvent_NewMessage():
 return newMessage(_that.msg);case FfiEvent_MsgRevoked():
-return msgRevoked(_that.conversationId,_that.seq);}
+return msgRevoked(_that.conversationId,_that.seq);case FfiEvent_FriendChanged():
+return friendChanged(_that.contentType,_that.detail);case FfiEvent_GroupChanged():
+return groupChanged(_that.contentType,_that.detail);case FfiEvent_Notification():
+return notification(_that.contentType,_that.detail);case FfiEvent_UserOnlineStatusChanged():
+return userOnlineStatusChanged(_that.userId,_that.platformIds);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -179,7 +199,7 @@ return msgRevoked(_that.conversationId,_that.seq);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function()?  kickedOffline,TResult? Function()?  userTokenExpired,TResult? Function( FfiMessage msg)?  newMessage,TResult? Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function()?  kickedOffline,TResult? Function()?  userTokenExpired,TResult? Function( FfiMessage msg)?  newMessage,TResult? Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,TResult? Function( int contentType,  String detail)?  friendChanged,TResult? Function( int contentType,  String detail)?  groupChanged,TResult? Function( int contentType,  String detail)?  notification,TResult? Function( String userId,  Int32List platformIds)?  userOnlineStatusChanged,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
@@ -187,7 +207,11 @@ return disconnected(_that.reason);case FfiEvent_KickedOffline() when kickedOffli
 return kickedOffline();case FfiEvent_UserTokenExpired() when userTokenExpired != null:
 return userTokenExpired();case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
-return msgRevoked(_that.conversationId,_that.seq);case _:
+return msgRevoked(_that.conversationId,_that.seq);case FfiEvent_FriendChanged() when friendChanged != null:
+return friendChanged(_that.contentType,_that.detail);case FfiEvent_GroupChanged() when groupChanged != null:
+return groupChanged(_that.contentType,_that.detail);case FfiEvent_Notification() when notification != null:
+return notification(_that.contentType,_that.detail);case FfiEvent_UserOnlineStatusChanged() when userOnlineStatusChanged != null:
+return userOnlineStatusChanged(_that.userId,_that.platformIds);case _:
   return null;
 
 }
@@ -485,6 +509,278 @@ class _$FfiEvent_MsgRevokedCopyWithImpl<$Res>
 conversationId: null == conversationId ? _self.conversationId : conversationId // ignore: cast_nullable_to_non_nullable
 as String,seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
 as PlatformInt64,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class FfiEvent_FriendChanged extends FfiEvent {
+  const FfiEvent_FriendChanged({required this.contentType, required this.detail}): super._();
+  
+
+ final  int contentType;
+ final  String detail;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FfiEvent_FriendChangedCopyWith<FfiEvent_FriendChanged> get copyWith => _$FfiEvent_FriendChangedCopyWithImpl<FfiEvent_FriendChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_FriendChanged&&(identical(other.contentType, contentType) || other.contentType == contentType)&&(identical(other.detail, detail) || other.detail == detail));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,contentType,detail);
+
+@override
+String toString() {
+  return 'FfiEvent.friendChanged(contentType: $contentType, detail: $detail)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FfiEvent_FriendChangedCopyWith<$Res> implements $FfiEventCopyWith<$Res> {
+  factory $FfiEvent_FriendChangedCopyWith(FfiEvent_FriendChanged value, $Res Function(FfiEvent_FriendChanged) _then) = _$FfiEvent_FriendChangedCopyWithImpl;
+@useResult
+$Res call({
+ int contentType, String detail
+});
+
+
+
+
+}
+/// @nodoc
+class _$FfiEvent_FriendChangedCopyWithImpl<$Res>
+    implements $FfiEvent_FriendChangedCopyWith<$Res> {
+  _$FfiEvent_FriendChangedCopyWithImpl(this._self, this._then);
+
+  final FfiEvent_FriendChanged _self;
+  final $Res Function(FfiEvent_FriendChanged) _then;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? contentType = null,Object? detail = null,}) {
+  return _then(FfiEvent_FriendChanged(
+contentType: null == contentType ? _self.contentType : contentType // ignore: cast_nullable_to_non_nullable
+as int,detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class FfiEvent_GroupChanged extends FfiEvent {
+  const FfiEvent_GroupChanged({required this.contentType, required this.detail}): super._();
+  
+
+ final  int contentType;
+ final  String detail;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FfiEvent_GroupChangedCopyWith<FfiEvent_GroupChanged> get copyWith => _$FfiEvent_GroupChangedCopyWithImpl<FfiEvent_GroupChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_GroupChanged&&(identical(other.contentType, contentType) || other.contentType == contentType)&&(identical(other.detail, detail) || other.detail == detail));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,contentType,detail);
+
+@override
+String toString() {
+  return 'FfiEvent.groupChanged(contentType: $contentType, detail: $detail)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FfiEvent_GroupChangedCopyWith<$Res> implements $FfiEventCopyWith<$Res> {
+  factory $FfiEvent_GroupChangedCopyWith(FfiEvent_GroupChanged value, $Res Function(FfiEvent_GroupChanged) _then) = _$FfiEvent_GroupChangedCopyWithImpl;
+@useResult
+$Res call({
+ int contentType, String detail
+});
+
+
+
+
+}
+/// @nodoc
+class _$FfiEvent_GroupChangedCopyWithImpl<$Res>
+    implements $FfiEvent_GroupChangedCopyWith<$Res> {
+  _$FfiEvent_GroupChangedCopyWithImpl(this._self, this._then);
+
+  final FfiEvent_GroupChanged _self;
+  final $Res Function(FfiEvent_GroupChanged) _then;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? contentType = null,Object? detail = null,}) {
+  return _then(FfiEvent_GroupChanged(
+contentType: null == contentType ? _self.contentType : contentType // ignore: cast_nullable_to_non_nullable
+as int,detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class FfiEvent_Notification extends FfiEvent {
+  const FfiEvent_Notification({required this.contentType, required this.detail}): super._();
+  
+
+ final  int contentType;
+ final  String detail;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FfiEvent_NotificationCopyWith<FfiEvent_Notification> get copyWith => _$FfiEvent_NotificationCopyWithImpl<FfiEvent_Notification>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_Notification&&(identical(other.contentType, contentType) || other.contentType == contentType)&&(identical(other.detail, detail) || other.detail == detail));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,contentType,detail);
+
+@override
+String toString() {
+  return 'FfiEvent.notification(contentType: $contentType, detail: $detail)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FfiEvent_NotificationCopyWith<$Res> implements $FfiEventCopyWith<$Res> {
+  factory $FfiEvent_NotificationCopyWith(FfiEvent_Notification value, $Res Function(FfiEvent_Notification) _then) = _$FfiEvent_NotificationCopyWithImpl;
+@useResult
+$Res call({
+ int contentType, String detail
+});
+
+
+
+
+}
+/// @nodoc
+class _$FfiEvent_NotificationCopyWithImpl<$Res>
+    implements $FfiEvent_NotificationCopyWith<$Res> {
+  _$FfiEvent_NotificationCopyWithImpl(this._self, this._then);
+
+  final FfiEvent_Notification _self;
+  final $Res Function(FfiEvent_Notification) _then;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? contentType = null,Object? detail = null,}) {
+  return _then(FfiEvent_Notification(
+contentType: null == contentType ? _self.contentType : contentType // ignore: cast_nullable_to_non_nullable
+as int,detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class FfiEvent_UserOnlineStatusChanged extends FfiEvent {
+  const FfiEvent_UserOnlineStatusChanged({required this.userId, required this.platformIds}): super._();
+  
+
+ final  String userId;
+ final  Int32List platformIds;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FfiEvent_UserOnlineStatusChangedCopyWith<FfiEvent_UserOnlineStatusChanged> get copyWith => _$FfiEvent_UserOnlineStatusChangedCopyWithImpl<FfiEvent_UserOnlineStatusChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_UserOnlineStatusChanged&&(identical(other.userId, userId) || other.userId == userId)&&const DeepCollectionEquality().equals(other.platformIds, platformIds));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,userId,const DeepCollectionEquality().hash(platformIds));
+
+@override
+String toString() {
+  return 'FfiEvent.userOnlineStatusChanged(userId: $userId, platformIds: $platformIds)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FfiEvent_UserOnlineStatusChangedCopyWith<$Res> implements $FfiEventCopyWith<$Res> {
+  factory $FfiEvent_UserOnlineStatusChangedCopyWith(FfiEvent_UserOnlineStatusChanged value, $Res Function(FfiEvent_UserOnlineStatusChanged) _then) = _$FfiEvent_UserOnlineStatusChangedCopyWithImpl;
+@useResult
+$Res call({
+ String userId, Int32List platformIds
+});
+
+
+
+
+}
+/// @nodoc
+class _$FfiEvent_UserOnlineStatusChangedCopyWithImpl<$Res>
+    implements $FfiEvent_UserOnlineStatusChangedCopyWith<$Res> {
+  _$FfiEvent_UserOnlineStatusChangedCopyWithImpl(this._self, this._then);
+
+  final FfiEvent_UserOnlineStatusChanged _self;
+  final $Res Function(FfiEvent_UserOnlineStatusChanged) _then;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? userId = null,Object? platformIds = null,}) {
+  return _then(FfiEvent_UserOnlineStatusChanged(
+userId: null == userId ? _self.userId : userId // ignore: cast_nullable_to_non_nullable
+as String,platformIds: null == platformIds ? _self.platformIds : platformIds // ignore: cast_nullable_to_non_nullable
+as Int32List,
   ));
 }
 

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::message::{
-    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, PictureBaseInfo, PictureElem,
-    QuoteElem, SoundElem, TextElem, TypingElem, VideoElem, content_type,
+    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem, PictureBaseInfo,
+    PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem, content_type,
 };
 use anyhow::Result;
 use base64::Engine as _;
@@ -13,7 +13,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use openim_protocol::openim::sdkws::{
     GetMaxSeqReq, GetMaxSeqResp, MsgData, PullMessageBySeqsReq, PullMessageBySeqsResp,
-    PushMessages, SeqRange, UserSendMsgResp,
+    PushMessages, SeqRange, SubUserOnlineStatus, SubUserOnlineStatusTips, UserSendMsgResp,
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,7 @@ pub enum SdkEvent {
     FriendChanged { content_type: i32, detail: String },
     GroupChanged { content_type: i32, detail: String },
     Notification { content_type: i32, detail: String },
+    UserOnlineStatusChanged { user_id: String, platform_ids: Vec<i32> },
 }
 
 /// 通用 WebSocket 请求信封（JSON 模式）
@@ -515,6 +516,85 @@ impl WsClient {
             .await
     }
 
+    /// 发送合并转发消息（content_type = 107）
+    pub async fn send_merge_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &MergeElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::MERGER, elem)
+            .await
+    }
+
+    /// 分页查询历史消息：本地不足 count 条时自动向服务端补拉更早消息并写入本地库
+    pub async fn get_history_messages_with_pull(
+        &self,
+        conversation_id: &str,
+        start_seq: i64,
+        count: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let local = self
+            .db
+            .list_messages_before(conversation_id, start_seq, count)?;
+        if local.len() >= count as usize || start_seq == 1 {
+            return Ok(local);
+        }
+
+        let end = if start_seq <= 0 {
+            let newest = self.get_newest_seq().await?;
+            newest.max_seqs.get(conversation_id).copied().unwrap_or(0)
+        } else {
+            start_seq - 1
+        };
+
+        if end >= 1 {
+            let begin = (end - count + 1).max(1);
+            let resp = self
+                .pull_msg_by_seq_list(vec![SeqRange {
+                    conversation_id: conversation_id.to_string(),
+                    begin,
+                    end,
+                    num: end - begin + 1,
+                }])
+                .await?;
+            for (conv_id, pull) in resp.msgs {
+                if !pull.msgs.is_empty() {
+                    self.db.save_messages(&conv_id, &pull.msgs)?;
+                }
+            }
+        }
+
+        self.db
+            .list_messages_before(conversation_id, start_seq, count)
+    }
+
+    /// 订阅指定用户的在线状态（WsSubUserOnlineStatus = 2005）
+    pub async fn subscribe_users_status(&self, user_ids: Vec<String>) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let req = SubUserOnlineStatus {
+            subscribe_user_id: user_ids,
+            unsubscribe_user_id: Vec::new(),
+        };
+        let _ = self.send_ws_request(2005, req.encode_to_vec()).await?;
+        Ok(())
+    }
+
+    /// 取消订阅指定用户的在线状态（WsSubUserOnlineStatus = 2005）
+    pub async fn unsubscribe_users_status(&self, user_ids: Vec<String>) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let req = SubUserOnlineStatus {
+            subscribe_user_id: Vec::new(),
+            unsubscribe_user_id: user_ids,
+        };
+        let _ = self.send_ws_request(2005, req.encode_to_vec()).await?;
+        Ok(())
+    }
+
     /// 查询当前用户在服务端所有会话的最新 seq（WSGetNewestSeq = 1001）
     pub async fn get_newest_seq(&self) -> Result<GetMaxSeqResp> {
         let req = GetMaxSeqReq {
@@ -711,6 +791,17 @@ fn handle_binary_msg(
             let _ = event_tx.send(SdkEvent::KickedOffline);
             return true;
         }
+        2005 => match SubUserOnlineStatusTips::decode(pb_bytes.as_slice()) {
+            Ok(tips) => {
+                for s in tips.subscribers {
+                    let _ = event_tx.send(SdkEvent::UserOnlineStatusChanged {
+                        user_id: s.user_id,
+                        platform_ids: s.online_platform_i_ds,
+                    });
+                }
+            }
+            Err(e) => eprintln!("decode SubUserOnlineStatusTips failed: {e}"),
+        },
         other => println!("Unhandled req_identifier={other}"),
     }
     false

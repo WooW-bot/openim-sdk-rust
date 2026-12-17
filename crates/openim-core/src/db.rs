@@ -33,6 +33,8 @@ pub struct StoredConversation {
     pub unread_count: i64,
     pub is_pinned: bool,
     pub recv_msg_opt: i32, // 0 = 正常接收, 1 = 接收但不提醒, 2 = 屏蔽
+    pub draft_text: String,
+    pub draft_text_time: i64,
 }
 
 /// 本地缓存的好友结构
@@ -93,7 +95,9 @@ impl LocalDb {
                 latest_msg_send_time INTEGER NOT NULL,
                 unread_count INTEGER NOT NULL DEFAULT 0,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
-                recv_msg_opt INTEGER NOT NULL DEFAULT 0
+                recv_msg_opt INTEGER NOT NULL DEFAULT 0,
+                draft_text TEXT NOT NULL DEFAULT '',
+                draft_text_time INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS local_friends (
                 user_id TEXT PRIMARY KEY,
@@ -125,6 +129,14 @@ impl LocalDb {
         );
         let _ = conn.execute(
             "ALTER TABLE local_conversations ADD COLUMN recv_msg_opt INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN draft_text TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN draft_text_time INTEGER NOT NULL DEFAULT 0",
             [],
         );
         Ok(Self {
@@ -167,7 +179,7 @@ impl LocalDb {
         let mut stmt = conn.prepare(
             "SELECT conversation_id, conversation_type, peer_id, latest_msg,
                     latest_msg_content_type, latest_msg_send_time, unread_count,
-                    is_pinned, recv_msg_opt
+                    is_pinned, recv_msg_opt, draft_text, draft_text_time
              FROM local_conversations
              ORDER BY is_pinned DESC, latest_msg_send_time DESC",
         )?;
@@ -182,6 +194,8 @@ impl LocalDb {
                 unread_count: row.get(6)?,
                 is_pinned: row.get::<_, i64>(7)? != 0,
                 recv_msg_opt: row.get(8)?,
+                draft_text: row.get(9)?,
+                draft_text_time: row.get(10)?,
             })
         })?;
         let mut list = Vec::new();
@@ -467,6 +481,24 @@ impl LocalDb {
         Ok(())
     }
 
+    /// 设置会话草稿文本（draft_text 为空时清空草稿）
+    pub fn set_conversation_draft(&self, conversation_id: &str, draft_text: &str) -> Result<()> {
+        let now_ms = if draft_text.is_empty() {
+            0
+        } else {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0)
+        };
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET draft_text = ?2, draft_text_time = ?3 WHERE conversation_id = ?1",
+            params![conversation_id, draft_text, now_ms],
+        )?;
+        Ok(())
+    }
+
     /// 全量替换本地好友缓存
     pub fn replace_friends(&self, friends: &[StoredFriend]) -> Result<()> {
         let mut conn = self.conn.lock().unwrap();
@@ -588,5 +620,185 @@ impl LocalDb {
             list.push(item?);
         }
         Ok(list)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_msg(seq: i64, send_id: &str, text: &str, send_time: i64) -> MsgData {
+        MsgData {
+            send_id: send_id.to_string(),
+            recv_id: "u2".to_string(),
+            client_msg_id: format!("c_{seq}"),
+            server_msg_id: format!("s_{seq}"),
+            seq,
+            content_type: 101,
+            content: format!(r#"{{"content":"{text}"}}"#).into_bytes(),
+            send_time,
+            create_time: send_time,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn conv_seq_upsert_and_get() {
+        let db = LocalDb::open(":memory:").unwrap();
+        assert_eq!(db.get_conv_seq("si_u1_u2").unwrap(), 0);
+        db.upsert_conv_seq("si_u1_u2", 15).unwrap();
+        assert_eq!(db.get_conv_seq("si_u1_u2").unwrap(), 15);
+        db.upsert_conv_seq("si_u1_u2", 42).unwrap();
+        assert_eq!(db.get_conv_seq("si_u1_u2").unwrap(), 42);
+    }
+
+    #[test]
+    fn conversation_pin_mute_and_ordering() {
+        let db = LocalDb::open(":memory:").unwrap();
+        db.upsert_conversation(
+            &StoredConversation {
+                conversation_id: "c1".into(),
+                conversation_type: 1,
+                peer_id: "u1".into(),
+                latest_msg: "old".into(),
+                latest_msg_content_type: 101,
+                latest_msg_send_time: 100,
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        db.upsert_conversation(
+            &StoredConversation {
+                conversation_id: "c2".into(),
+                conversation_type: 1,
+                peer_id: "u2".into(),
+                latest_msg: "new".into(),
+                latest_msg_content_type: 101,
+                latest_msg_send_time: 200,
+                ..Default::default()
+            },
+            1,
+        )
+        .unwrap();
+
+        // 默认按 latest_msg_send_time DESC 排序：c2 在前
+        let list = db.list_conversations().unwrap();
+        assert_eq!(list[0].conversation_id, "c2");
+        assert_eq!(list[1].conversation_id, "c1");
+        assert_eq!(list[1].unread_count, 2);
+
+        // 置顶 c1 并设置免打扰，c1 应排到最前
+        db.set_conversation_pinned("c1", true).unwrap();
+        db.set_conversation_recv_msg_opt("c1", 1).unwrap();
+        db.clear_unread("c1").unwrap();
+
+        let list2 = db.list_conversations().unwrap();
+        assert_eq!(list2[0].conversation_id, "c1");
+        assert!(list2[0].is_pinned);
+        assert_eq!(list2[0].recv_msg_opt, 1);
+        assert_eq!(list2[0].unread_count, 0);
+    }
+
+    #[test]
+    fn messages_save_paginate_search_revoke_delete_clear() {
+        let db = LocalDb::open(":memory:").unwrap();
+        let msgs = vec![
+            make_msg(1, "u1", "hello rust", 1000),
+            make_msg(2, "u2", "hi openim", 2000),
+            make_msg(3, "u1", "rust sdk test", 3000),
+            make_msg(4, "u2", "bye", 4000),
+        ];
+        db.save_messages("c1", &msgs).unwrap();
+
+        // 最新 2 条（DESC）
+        let latest = db.list_messages_before("c1", 0, 2).unwrap();
+        assert_eq!(latest.len(), 2);
+        assert_eq!(latest[0].seq, 4);
+        assert_eq!(latest[1].seq, 3);
+
+        // 翻页查询 seq < 3
+        let older = db.list_messages_before("c1", 3, 10).unwrap();
+        assert_eq!(older.len(), 2);
+        assert_eq!(older[0].seq, 2);
+        assert_eq!(older[1].seq, 1);
+
+        // 单条查询与撤回
+        assert!(db.get_message_by_seq("c1", 2).unwrap().is_some());
+        db.mark_message_revoked("c1", 2, "u2").unwrap();
+        let revoked = db.get_message_by_seq("c1", 2).unwrap().unwrap();
+        assert_eq!(revoked.content_type, 2101);
+
+        // 关键词搜索（指定会话与全局）
+        let hits = db.search_messages(Some("c1"), "rust", 10).unwrap();
+        assert_eq!(hits.len(), 2);
+        let global_hits = db.search_messages(None, "rust", 10).unwrap();
+        assert_eq!(global_hits.len(), 2);
+
+        // 删除单条消息
+        db.delete_message("c1", 4).unwrap();
+        assert!(db.get_message_by_seq("c1", 4).unwrap().is_none());
+
+        // 清空会话消息
+        db.clear_conversation_messages("c1").unwrap();
+        assert!(db.list_messages("c1", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn friends_groups_blacks_replace_and_list() {
+        let db = LocalDb::open(":memory:").unwrap();
+
+        db.replace_friends(&[
+            StoredFriend {
+                user_id: "u2".into(),
+                nickname: "Bob".into(),
+                face_url: "".into(),
+                remark: "bestie".into(),
+            },
+            StoredFriend {
+                user_id: "u1".into(),
+                nickname: "Alice".into(),
+                face_url: "".into(),
+                remark: "".into(),
+            },
+        ])
+        .unwrap();
+        let friends = db.list_friends().unwrap();
+        assert_eq!(friends.len(), 2);
+        assert_eq!(friends[0].user_id, "u1");
+
+        // 全量替换应覆盖旧数据
+        db.replace_friends(&[StoredFriend {
+            user_id: "u3".into(),
+            nickname: "Carol".into(),
+            face_url: "".into(),
+            remark: "".into(),
+        }])
+        .unwrap();
+        let friends2 = db.list_friends().unwrap();
+        assert_eq!(friends2.len(), 1);
+        assert_eq!(friends2[0].user_id, "u3");
+
+        db.replace_groups(&[StoredGroup {
+            group_id: "g1".into(),
+            group_name: "Rust Team".into(),
+            face_url: "".into(),
+            member_count: 12,
+        }])
+        .unwrap();
+        let groups = db.list_groups().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].member_count, 12);
+
+        db.replace_blacks(&[StoredBlack {
+            user_id: "u9".into(),
+            nickname: "Spam".into(),
+            face_url: "".into(),
+            create_time: 999,
+        }])
+        .unwrap();
+        let blacks = db.list_blacks().unwrap();
+        assert_eq!(blacks.len(), 1);
+        assert_eq!(blacks[0].user_id, "u9");
     }
 }

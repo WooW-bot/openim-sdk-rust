@@ -10,7 +10,7 @@ part 'api.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `get_db`, `get_http_and_user`, `infer_mime`, `state`, `upload_local_file`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SdkState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// 1. 开发快捷登录（通过 admin secret 获取 token 并建连）
 Future<void> loginAndConnect({
@@ -217,7 +217,7 @@ Future<String> sendQuote({
   text: text,
 );
 
-/// 21. 分页查询本地历史消息（start_seq <= 0 时从最新消息开始）
+/// 21. 分页查询历史消息（本地不足 count 条且已连接时自动向服务端补拉）
 Future<List<FfiMessage>> getHistoryMessages({
   required String conversationId,
   required PlatformInt64 startSeq,
@@ -511,6 +511,82 @@ Future<void> refuseGroupApplication({
   handleMsg: handleMsg,
 );
 
+/// 58. 获取当前登录用户资料
+Future<FfiUserProfile> getSelfUserInfo() =>
+    RustLib.instance.api.crateApiGetSelfUserInfo();
+
+/// 59. 批量获取指定用户资料
+Future<List<FfiUserProfile>> getUsersInfo({required List<String> userIds}) =>
+    RustLib.instance.api.crateApiGetUsersInfo(userIds: userIds);
+
+/// 60. 更新当前用户资料（昵称、头像、扩展信息、全局免打扰）
+Future<void> setSelfInfo({
+  String? nickname,
+  String? faceUrl,
+  String? ex,
+  int? globalRecvMsgOpt,
+}) => RustLib.instance.api.crateApiSetSelfInfo(
+  nickname: nickname,
+  faceUrl: faceUrl,
+  ex: ex,
+  globalRecvMsgOpt: globalRecvMsgOpt,
+);
+
+/// 61. 设置全局免打扰选项（0=正常, 1=接收不提醒, 2=屏蔽）
+Future<void> setGlobalRecvMsgOpt({required int opt}) =>
+    RustLib.instance.api.crateApiSetGlobalRecvMsgOpt(opt: opt);
+
+/// 62. 获取用户客户端配置
+Future<Map<String, String>> getUserClientConfig() =>
+    RustLib.instance.api.crateApiGetUserClientConfig();
+
+/// 63. 手动触发全量同步好友、黑名单与群组到本地缓存
+Future<void> syncCaches() => RustLib.instance.api.crateApiSyncCaches();
+
+/// 64. 从本地缓存读取好友列表（离线可用）
+Future<List<FfiFriend>> getLocalFriendList() =>
+    RustLib.instance.api.crateApiGetLocalFriendList();
+
+/// 65. 从本地缓存读取已加入群组列表（离线可用）
+Future<List<FfiGroup>> getLocalJoinedGroups() =>
+    RustLib.instance.api.crateApiGetLocalJoinedGroups();
+
+/// 66. 从本地缓存读取黑名单列表（离线可用）
+Future<List<FfiBlackInfo>> getLocalBlackList() =>
+    RustLib.instance.api.crateApiGetLocalBlackList();
+
+/// 67. 设置会话草稿文本（为空时清空草稿）
+Future<void> setConversationDraft({
+  required String conversationId,
+  required String draftText,
+}) => RustLib.instance.api.crateApiSetConversationDraft(
+  conversationId: conversationId,
+  draftText: draftText,
+);
+
+/// 68. 发送合并转发消息（content_type = 107）
+Future<String> sendMerge({
+  required int conversationType,
+  required String targetId,
+  required String conversationId,
+  required String title,
+  required Int64List seqs,
+}) => RustLib.instance.api.crateApiSendMerge(
+  conversationType: conversationType,
+  targetId: targetId,
+  conversationId: conversationId,
+  title: title,
+  seqs: seqs,
+);
+
+/// 69. 订阅指定用户的在线状态
+Future<void> subscribeUsersStatus({required List<String> userIds}) =>
+    RustLib.instance.api.crateApiSubscribeUsersStatus(userIds: userIds);
+
+/// 70. 取消订阅指定用户的在线状态
+Future<void> unsubscribeUsersStatus({required List<String> userIds}) =>
+    RustLib.instance.api.crateApiUnsubscribeUsersStatus(userIds: userIds);
+
 /// 暴露给 Flutter 的黑名单用户信息
 class FfiBlackInfo {
   final String userId;
@@ -553,6 +629,10 @@ class FfiConversation {
   final int latestMsgContentType;
   final PlatformInt64 latestMsgSendTime;
   final PlatformInt64 unreadCount;
+  final bool isPinned;
+  final int recvMsgOpt;
+  final String draftText;
+  final PlatformInt64 draftTextTime;
 
   const FfiConversation({
     required this.conversationId,
@@ -564,6 +644,10 @@ class FfiConversation {
     required this.latestMsgContentType,
     required this.latestMsgSendTime,
     required this.unreadCount,
+    required this.isPinned,
+    required this.recvMsgOpt,
+    required this.draftText,
+    required this.draftTextTime,
   });
 
   @override
@@ -576,7 +660,11 @@ class FfiConversation {
       latestMsg.hashCode ^
       latestMsgContentType.hashCode ^
       latestMsgSendTime.hashCode ^
-      unreadCount.hashCode;
+      unreadCount.hashCode ^
+      isPinned.hashCode ^
+      recvMsgOpt.hashCode ^
+      draftText.hashCode ^
+      draftTextTime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -591,7 +679,11 @@ class FfiConversation {
           latestMsg == other.latestMsg &&
           latestMsgContentType == other.latestMsgContentType &&
           latestMsgSendTime == other.latestMsgSendTime &&
-          unreadCount == other.unreadCount;
+          unreadCount == other.unreadCount &&
+          isPinned == other.isPinned &&
+          recvMsgOpt == other.recvMsgOpt &&
+          draftText == other.draftText &&
+          draftTextTime == other.draftTextTime;
 }
 
 @freezed
@@ -609,6 +701,22 @@ sealed class FfiEvent with _$FfiEvent {
     required String conversationId,
     required PlatformInt64 seq,
   }) = FfiEvent_MsgRevoked;
+  const factory FfiEvent.friendChanged({
+    required int contentType,
+    required String detail,
+  }) = FfiEvent_FriendChanged;
+  const factory FfiEvent.groupChanged({
+    required int contentType,
+    required String detail,
+  }) = FfiEvent_GroupChanged;
+  const factory FfiEvent.notification({
+    required int contentType,
+    required String detail,
+  }) = FfiEvent_Notification;
+  const factory FfiEvent.userOnlineStatusChanged({
+    required String userId,
+    required Int32List platformIds,
+  }) = FfiEvent_UserOnlineStatusChanged;
 }
 
 class FfiFriend {
@@ -877,4 +985,40 @@ class FfiMessage {
           contentType == other.contentType &&
           content == other.content &&
           sendTime == other.sendTime;
+}
+
+/// 暴露给 Flutter 的用户资料
+class FfiUserProfile {
+  final String userId;
+  final String nickname;
+  final String faceUrl;
+  final String ex;
+  final int globalRecvMsgOpt;
+
+  const FfiUserProfile({
+    required this.userId,
+    required this.nickname,
+    required this.faceUrl,
+    required this.ex,
+    required this.globalRecvMsgOpt,
+  });
+
+  @override
+  int get hashCode =>
+      userId.hashCode ^
+      nickname.hashCode ^
+      faceUrl.hashCode ^
+      ex.hashCode ^
+      globalRecvMsgOpt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiUserProfile &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          nickname == other.nickname &&
+          faceUrl == other.faceUrl &&
+          ex == other.ex &&
+          globalRecvMsgOpt == other.globalRecvMsgOpt;
 }

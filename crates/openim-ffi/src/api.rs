@@ -10,8 +10,8 @@ use openim_core::http::{
     UserProfile,
 };
 use openim_core::message::{
-    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, QuoteElem, SoundElem, VideoElem,
-    build_quoted_msg,
+    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem, QuoteElem, SoundElem,
+    VideoElem, build_quoted_msg,
 };
 use openim_core::ws::{
     LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
@@ -76,6 +76,10 @@ pub struct FfiConversation {
     pub latest_msg_content_type: i32,
     pub latest_msg_send_time: i64,
     pub unread_count: i64,
+    pub is_pinned: bool,
+    pub recv_msg_opt: i32,
+    pub draft_text: String,
+    pub draft_text_time: i64,
 }
 
 pub struct FfiFriend {
@@ -236,6 +240,10 @@ impl From<StoredConversation> for FfiConversation {
             latest_msg_content_type: c.latest_msg_content_type,
             latest_msg_send_time: c.latest_msg_send_time,
             unread_count: c.unread_count,
+            is_pinned: c.is_pinned,
+            recv_msg_opt: c.recv_msg_opt,
+            draft_text: c.draft_text,
+            draft_text_time: c.draft_text_time,
         }
     }
 }
@@ -251,6 +259,7 @@ pub enum FfiEvent {
     FriendChanged { content_type: i32, detail: String },
     GroupChanged { content_type: i32, detail: String },
     Notification { content_type: i32, detail: String },
+    UserOnlineStatusChanged { user_id: String, platform_ids: Vec<i32> },
 }
 
 /// 初始化全局 tokio 运行时（FRB 会自动在后台调用）
@@ -400,6 +409,13 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
             } => FfiEvent::Notification {
                 content_type,
                 detail,
+            },
+            SdkEvent::UserOnlineStatusChanged {
+                user_id,
+                platform_ids,
+            } => FfiEvent::UserOnlineStatusChanged {
+                user_id,
+                platform_ids,
             },
         };
         if sink.add(ffi_ev).is_err() {
@@ -965,13 +981,23 @@ async fn get_db() -> Result<Arc<LocalDb>> {
         .ok_or_else(|| anyhow::anyhow!("db not initialized"))
 }
 
-/// 21. 分页查询本地历史消息（start_seq <= 0 时从最新消息开始）
+/// 21. 分页查询历史消息（本地不足 count 条且已连接时自动向服务端补拉）
 pub async fn get_history_messages(
     conversation_id: String,
     start_seq: i64,
     count: i64,
 ) -> Result<Vec<FfiMessage>> {
-    let db = get_db().await?;
+    let guard = state().read().await;
+    if let Some(client) = guard.client.as_ref() {
+        let msgs = client
+            .get_history_messages_with_pull(&conversation_id, start_seq, count)
+            .await?;
+        return Ok(msgs.into_iter().map(FfiMessage::from).collect());
+    }
+    let db = guard
+        .db
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
     let msgs = db.list_messages_before(&conversation_id, start_seq, count)?;
     Ok(msgs.into_iter().map(FfiMessage::from).collect())
 }
@@ -1410,4 +1436,77 @@ pub async fn get_local_black_list() -> Result<Vec<FfiBlackInfo>> {
             create_time: b.create_time,
         })
         .collect())
+}
+
+/// 67. 设置会话草稿文本（为空时清空草稿）
+pub async fn set_conversation_draft(conversation_id: String, draft_text: String) -> Result<()> {
+    let db = get_db().await?;
+    db.set_conversation_draft(&conversation_id, &draft_text)
+}
+
+/// 68. 发送合并转发消息（content_type = 107）
+pub async fn send_merge(
+    conversation_type: i32,
+    target_id: String,
+    conversation_id: String,
+    title: String,
+    seqs: Vec<i64>,
+) -> Result<String> {
+    let db = get_db().await?;
+    let mut multi_message = Vec::with_capacity(seqs.len());
+    let mut abstract_list = Vec::with_capacity(seqs.len().min(4));
+    for seq in seqs {
+        if let Some(m) = db.get_message_by_seq(&conversation_id, seq)? {
+            if abstract_list.len() < 4 {
+                abstract_list.push(format!("{}: {}", m.send_id, m.content));
+            }
+            multi_message.push(build_quoted_msg(
+                &m.conversation_id,
+                m.seq,
+                &m.server_msg_id,
+                &m.send_id,
+                m.content_type,
+                &m.content,
+                m.send_time,
+            ));
+        }
+    }
+    if multi_message.is_empty() {
+        anyhow::bail!("no valid messages found for merge");
+    }
+
+    let elem = MergeElem {
+        title,
+        abstract_list,
+        multi_message,
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_merge_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 69. 订阅指定用户的在线状态
+pub async fn subscribe_users_status(user_ids: Vec<String>) -> Result<()> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    client.subscribe_users_status(user_ids).await
+}
+
+/// 70. 取消订阅指定用户的在线状态
+pub async fn unsubscribe_users_status(user_ids: Vec<String>) -> Result<()> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    client.unsubscribe_users_status(user_ids).await
 }
