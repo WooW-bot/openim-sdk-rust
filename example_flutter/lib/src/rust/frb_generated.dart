@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -928545404;
+  int get rustContentHash => -1882861824;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -102,9 +102,47 @@ abstract class RustLibApi extends BaseApi {
     required PlatformInt64 seq,
   });
 
+  Future<String> crateApiSendAtText({
+    required String groupId,
+    required String text,
+    required List<String> atUserIds,
+  });
+
+  Future<String> crateApiSendCard({
+    required int conversationType,
+    required String targetId,
+    required String userId,
+    required String nickname,
+    required String faceUrl,
+    required String ex,
+  });
+
+  Future<String> crateApiSendCustom({
+    required int conversationType,
+    required String targetId,
+    required String data,
+    required String description,
+    required String extension_,
+  });
+
+  Future<String> crateApiSendFile({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
+    String? fileName,
+  });
+
   Future<String> crateApiSendGroupText({
     required String groupId,
     required String text,
+  });
+
+  Future<String> crateApiSendLocation({
+    required int conversationType,
+    required String targetId,
+    required String description,
+    required double longitude,
+    required double latitude,
   });
 
   Future<String> crateApiSendPicture({
@@ -113,9 +151,37 @@ abstract class RustLibApi extends BaseApi {
     required String filePath,
   });
 
+  Future<String> crateApiSendQuote({
+    required int conversationType,
+    required String targetId,
+    required String conversationId,
+    required PlatformInt64 quotedSeq,
+    required String text,
+  });
+
+  Future<String> crateApiSendSound({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
+    required PlatformInt64 duration,
+  });
+
   Future<String> crateApiSendText({
     required String recvId,
     required String text,
+  });
+
+  Future<String> crateApiSendTyping({
+    required String recvId,
+    required String msgTips,
+  });
+
+  Future<String> crateApiSendVideo({
+    required int conversationType,
+    required String targetId,
+    required String videoPath,
+    required PlatformInt64 duration,
+    String? snapshotPath,
   });
 
   Future<List<FfiMessage>> crateApiSyncAndList({
@@ -376,6 +442,175 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiSendAtText({
+    required String groupId,
+    required String text,
+    required List<String> atUserIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(text, serializer);
+          sse_encode_list_String(atUserIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendAtTextConstMeta,
+        argValues: [groupId, text, atUserIds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendAtTextConstMeta => const TaskConstMeta(
+    debugName: "send_at_text",
+    argNames: ["groupId", "text", "atUserIds"],
+  );
+
+  @override
+  Future<String> crateApiSendCard({
+    required int conversationType,
+    required String targetId,
+    required String userId,
+    required String nickname,
+    required String faceUrl,
+    required String ex,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_String(nickname, serializer);
+          sse_encode_String(faceUrl, serializer);
+          sse_encode_String(ex, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendCardConstMeta,
+        argValues: [conversationType, targetId, userId, nickname, faceUrl, ex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendCardConstMeta => const TaskConstMeta(
+    debugName: "send_card",
+    argNames: [
+      "conversationType",
+      "targetId",
+      "userId",
+      "nickname",
+      "faceUrl",
+      "ex",
+    ],
+  );
+
+  @override
+  Future<String> crateApiSendCustom({
+    required int conversationType,
+    required String targetId,
+    required String data,
+    required String description,
+    required String extension_,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(data, serializer);
+          sse_encode_String(description, serializer);
+          sse_encode_String(extension_, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 11,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendCustomConstMeta,
+        argValues: [conversationType, targetId, data, description, extension_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendCustomConstMeta => const TaskConstMeta(
+    debugName: "send_custom",
+    argNames: [
+      "conversationType",
+      "targetId",
+      "data",
+      "description",
+      "extension_",
+    ],
+  );
+
+  @override
+  Future<String> crateApiSendFile({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
+    String? fileName,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(filePath, serializer);
+          sse_encode_opt_String(fileName, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendFileConstMeta,
+        argValues: [conversationType, targetId, filePath, fileName],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendFileConstMeta => const TaskConstMeta(
+    debugName: "send_file",
+    argNames: ["conversationType", "targetId", "filePath", "fileName"],
+  );
+
+  @override
   Future<String> crateApiSendGroupText({
     required String groupId,
     required String text,
@@ -389,7 +624,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 13,
             port: port_,
           );
         },
@@ -410,6 +645,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiSendLocation({
+    required int conversationType,
+    required String targetId,
+    required String description,
+    required double longitude,
+    required double latitude,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(description, serializer);
+          sse_encode_f_64(longitude, serializer);
+          sse_encode_f_64(latitude, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendLocationConstMeta,
+        argValues: [
+          conversationType,
+          targetId,
+          description,
+          longitude,
+          latitude,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendLocationConstMeta => const TaskConstMeta(
+    debugName: "send_location",
+    argNames: [
+      "conversationType",
+      "targetId",
+      "description",
+      "longitude",
+      "latitude",
+    ],
+  );
+
+  @override
   Future<String> crateApiSendPicture({
     required int conversationType,
     required String targetId,
@@ -425,7 +712,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 15,
             port: port_,
           );
         },
@@ -446,6 +733,96 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiSendQuote({
+    required int conversationType,
+    required String targetId,
+    required String conversationId,
+    required PlatformInt64 quotedSeq,
+    required String text,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(quotedSeq, serializer);
+          sse_encode_String(text, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendQuoteConstMeta,
+        argValues: [
+          conversationType,
+          targetId,
+          conversationId,
+          quotedSeq,
+          text,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendQuoteConstMeta => const TaskConstMeta(
+    debugName: "send_quote",
+    argNames: [
+      "conversationType",
+      "targetId",
+      "conversationId",
+      "quotedSeq",
+      "text",
+    ],
+  );
+
+  @override
+  Future<String> crateApiSendSound({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
+    required PlatformInt64 duration,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(filePath, serializer);
+          sse_encode_i_64(duration, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendSoundConstMeta,
+        argValues: [conversationType, targetId, filePath, duration],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendSoundConstMeta => const TaskConstMeta(
+    debugName: "send_sound",
+    argNames: ["conversationType", "targetId", "filePath", "duration"],
+  );
+
+  @override
   Future<String> crateApiSendText({
     required String recvId,
     required String text,
@@ -459,7 +836,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 18,
             port: port_,
           );
         },
@@ -478,6 +855,92 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "send_text", argNames: ["recvId", "text"]);
 
   @override
+  Future<String> crateApiSendTyping({
+    required String recvId,
+    required String msgTips,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(recvId, serializer);
+          sse_encode_String(msgTips, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendTypingConstMeta,
+        argValues: [recvId, msgTips],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendTypingConstMeta => const TaskConstMeta(
+    debugName: "send_typing",
+    argNames: ["recvId", "msgTips"],
+  );
+
+  @override
+  Future<String> crateApiSendVideo({
+    required int conversationType,
+    required String targetId,
+    required String videoPath,
+    required PlatformInt64 duration,
+    String? snapshotPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(videoPath, serializer);
+          sse_encode_i_64(duration, serializer);
+          sse_encode_opt_String(snapshotPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendVideoConstMeta,
+        argValues: [
+          conversationType,
+          targetId,
+          videoPath,
+          duration,
+          snapshotPath,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendVideoConstMeta => const TaskConstMeta(
+    debugName: "send_video",
+    argNames: [
+      "conversationType",
+      "targetId",
+      "videoPath",
+      "duration",
+      "snapshotPath",
+    ],
+  );
+
+  @override
   Future<List<FfiMessage>> crateApiSyncAndList({
     required String conversationId,
     required PlatformInt64 limit,
@@ -491,7 +954,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 21,
             port: port_,
           );
         },
@@ -533,6 +996,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FfiMessage dco_decode_box_autoadd_ffi_message(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ffi_message(raw);
+  }
+
+  @protected
+  double dco_decode_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
   }
 
   @protected
@@ -634,6 +1103,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_String).toList();
+  }
+
+  @protected
   List<FfiConversation> dco_decode_list_ffi_conversation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_conversation).toList();
@@ -661,6 +1136,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint8List;
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
   }
 
   @protected
@@ -707,6 +1188,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FfiMessage sse_decode_box_autoadd_ffi_message(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_ffi_message(deserializer));
+  }
+
+  @protected
+  double sse_decode_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getFloat64();
   }
 
   @protected
@@ -824,6 +1311,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <String>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_String(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<FfiConversation> sse_decode_list_ffi_conversation(
     SseDeserializer deserializer,
   ) {
@@ -878,6 +1377,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var len_ = sse_decode_i_32(deserializer);
     return deserializer.buffer.getUint8List(len_);
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -942,6 +1452,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_ffi_message(self, serializer);
+  }
+
+  @protected
+  void sse_encode_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putFloat64(self);
   }
 
   @protected
@@ -1026,6 +1542,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_String(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_ffi_conversation(
     List<FfiConversation> self,
     SseSerializer serializer,
@@ -1081,6 +1606,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.length, serializer);
     serializer.buffer.putUint8List(self);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
   }
 
   @protected

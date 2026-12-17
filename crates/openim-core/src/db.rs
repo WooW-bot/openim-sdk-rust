@@ -22,7 +22,7 @@ pub struct StoredMessage {
 }
 
 /// 本地会话列表项
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StoredConversation {
     pub conversation_id: String,
     pub conversation_type: i32, // 1 = 单聊, 3 = 群聊
@@ -31,6 +31,8 @@ pub struct StoredConversation {
     pub latest_msg_content_type: i32,
     pub latest_msg_send_time: i64,
     pub unread_count: i64,
+    pub is_pinned: bool,
+    pub recv_msg_opt: i32, // 0 = 正常接收, 1 = 接收但不提醒, 2 = 屏蔽
 }
 
 impl LocalDb {
@@ -62,12 +64,22 @@ impl LocalDb {
                 latest_msg TEXT NOT NULL,
                 latest_msg_content_type INTEGER NOT NULL DEFAULT 0,
                 latest_msg_send_time INTEGER NOT NULL,
-                unread_count INTEGER NOT NULL DEFAULT 0
+                unread_count INTEGER NOT NULL DEFAULT 0,
+                is_pinned INTEGER NOT NULL DEFAULT 0,
+                recv_msg_opt INTEGER NOT NULL DEFAULT 0
             );
             ",
         )?;
         let _ = conn.execute(
             "ALTER TABLE local_conversations ADD COLUMN latest_msg_content_type INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN recv_msg_opt INTEGER NOT NULL DEFAULT 0",
             [],
         );
         Ok(Self {
@@ -104,13 +116,15 @@ impl LocalDb {
         Ok(())
     }
 
-    /// 按最新消息时间倒序查询本地会话列表
+    /// 按置顶优先、最新消息时间倒序查询本地会话列表
     pub fn list_conversations(&self) -> Result<Vec<StoredConversation>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time, unread_count
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg,
+                    latest_msg_content_type, latest_msg_send_time, unread_count,
+                    is_pinned, recv_msg_opt
              FROM local_conversations
-             ORDER BY latest_msg_send_time DESC",
+             ORDER BY is_pinned DESC, latest_msg_send_time DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(StoredConversation {
@@ -121,6 +135,8 @@ impl LocalDb {
                 latest_msg_content_type: row.get(4)?,
                 latest_msg_send_time: row.get(5)?,
                 unread_count: row.get(6)?,
+                is_pinned: row.get::<_, i64>(7)? != 0,
+                recv_msg_opt: row.get(8)?,
             })
         })?;
         let mut list = Vec::new();
@@ -222,6 +238,148 @@ impl LocalDb {
         Ok(list)
     }
 
+    /// 查询某会话指定 seq 的单条消息
+    pub fn get_message_by_seq(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+    ) -> Result<Option<StoredMessage>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+             FROM local_messages
+             WHERE conversation_id = ?1 AND seq = ?2
+             LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![conversation_id, seq], |row| {
+            Ok(StoredMessage {
+                conversation_id: row.get(0)?,
+                seq: row.get(1)?,
+                server_msg_id: row.get(2)?,
+                send_id: row.get(3)?,
+                content_type: row.get(4)?,
+                content: row.get(5)?,
+                send_time: row.get(6)?,
+            })
+        })?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    /// 分页查询历史消息（start_seq <= 0 时从最新消息开始；否则查 seq < start_seq 的消息）
+    pub fn list_messages_before(
+        &self,
+        conversation_id: &str,
+        start_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        if start_seq <= 0 {
+            return self.list_messages(conversation_id, limit);
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+             FROM local_messages
+             WHERE conversation_id = ?1 AND seq < ?2
+             ORDER BY seq DESC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![conversation_id, start_seq, limit], |row| {
+            Ok(StoredMessage {
+                conversation_id: row.get(0)?,
+                seq: row.get(1)?,
+                server_msg_id: row.get(2)?,
+                send_id: row.get(3)?,
+                content_type: row.get(4)?,
+                content: row.get(5)?,
+                send_time: row.get(6)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 删除本地指定会话的单条消息
+    pub fn delete_message(&self, conversation_id: &str, seq: i64) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq],
+        )?;
+        Ok(())
+    }
+
+    /// 清空指定会话的本地消息并重置会话摘要
+    pub fn clear_conversation_messages(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        conn.execute(
+            "UPDATE local_conversations
+             SET latest_msg = '', latest_msg_content_type = 0, unread_count = 0
+             WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
+    }
+
+    /// 按关键词搜索本地消息（conversation_id 为 None 时搜索全部会话）
+    pub fn search_messages(
+        &self,
+        conversation_id: Option<&str>,
+        keyword: &str,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("%{keyword}%");
+        let map_row = |row: &rusqlite::Row<'_>| {
+            Ok(StoredMessage {
+                conversation_id: row.get(0)?,
+                seq: row.get(1)?,
+                server_msg_id: row.get(2)?,
+                send_id: row.get(3)?,
+                content_type: row.get(4)?,
+                content: row.get(5)?,
+                send_time: row.get(6)?,
+            })
+        };
+
+        let mut list = Vec::new();
+        if let Some(conv_id) = conversation_id {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND content LIKE ?2
+                 ORDER BY send_time DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![conv_id, pattern, limit], map_row)?;
+            for item in rows {
+                list.push(item?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+                 FROM local_messages
+                 WHERE content LIKE ?1
+                 ORDER BY send_time DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, limit], map_row)?;
+            for item in rows {
+                list.push(item?);
+            }
+        }
+        Ok(list)
+    }
+
     /// 将本地指定消息标记为已撤回（content_type = 2101）
     pub fn mark_message_revoked(
         &self,
@@ -236,6 +394,30 @@ impl LocalDb {
              SET content_type = 2101, content = ?3
              WHERE conversation_id = ?1 AND seq = ?2",
             params![conversation_id, seq, content],
+        )?;
+        Ok(())
+    }
+
+    /// 设置本地会话置顶状态
+    pub fn set_conversation_pinned(&self, conversation_id: &str, is_pinned: bool) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET is_pinned = ?2 WHERE conversation_id = ?1",
+            params![conversation_id, if is_pinned { 1 } else { 0 }],
+        )?;
+        Ok(())
+    }
+
+    /// 设置本地会话免打扰选项（0=正常, 1=接收不提醒, 2=屏蔽）
+    pub fn set_conversation_recv_msg_opt(
+        &self,
+        conversation_id: &str,
+        recv_msg_opt: i32,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET recv_msg_opt = ?2 WHERE conversation_id = ?1",
+            params![conversation_id, recv_msg_opt],
         )?;
         Ok(())
     }

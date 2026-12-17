@@ -3,6 +3,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::message::{
+    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, PictureBaseInfo, PictureElem,
+    QuoteElem, SoundElem, TextElem, TypingElem, VideoElem, content_type,
+};
 use anyhow::Result;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -13,7 +17,7 @@ use openim_protocol::openim::sdkws::{
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
@@ -41,11 +45,22 @@ pub enum Platform {
     Bot = 12,
 }
 
+/// 登录状态（与 openim-sdk-core 对齐：1=未登录/已登出, 2=登录中, 3=已登录）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
+pub enum LoginStatus {
+    Logout = 1,
+    Logging = 2,
+    Logged = 3,
+}
+
 /// SDK 对外推送的连接与消息事件
 #[derive(Debug, Clone)]
 pub enum SdkEvent {
     Connected,
     Disconnected(String),
+    KickedOffline,
+    UserTokenExpired,
     NewMessage(StoredMessage),
     MsgRevoked { conversation_id: String, seq: i64 },
 }
@@ -86,6 +101,7 @@ pub struct WsClient {
     pending: PendingMap,
     db: Arc<LocalDb>,
     event_tx: broadcast::Sender<SdkEvent>,
+    shutdown_tx: watch::Sender<bool>,
 }
 
 /// 建立 WebSocket 连接，启动读写/心跳/自动重连后台任务并返回 WsClient
@@ -114,11 +130,15 @@ pub async fn connect(
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
     let event_tx_for_read = event_tx.clone();
     let user_id_for_read = user_id.to_string();
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
 
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(1);
 
         'outer: loop {
+            if *shutdown_rx.borrow() {
+                break 'outer;
+            }
             // 1. 优先使用首次连接好的流；如果是断线重连，则重新拨号
             let (mut write, mut read) = match initial_stream.take() {
                 Some(pair) => pair,
@@ -145,15 +165,18 @@ pub async fn connect(
             // 消耗掉第 0 秒的首次 tick，避免刚连上就发 Ping
             ping_interval.tick().await;
 
+            let mut kicked = false;
             // 2. 内层单连接事件循环
             loop {
                 tokio::select! {
                     // 分支 1：接收服务端推送或回包
                     msg = read.next() => {
                         match msg {
-                            // 网关在 sdkType="js" 时通过 Binary 帧传输 JSON 信封
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read);
+                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read) {
+                                    kicked = true;
+                                    break;
+                                }
                             }
                             Some(Ok(WsMessage::Pong(_))) => {
                                 println!("Recv Pong");
@@ -173,7 +196,6 @@ pub async fn connect(
                     text = rx.recv() => {
                         match text {
                             Some(t) => {
-                                // openim-msggateway 仅支持通过 Binary 帧接收业务请求，不支持 Text 帧
                                 if let Err(e) = write.send(WsMessage::Binary(t.into_bytes().into())).await {
                                     eprintln!("WebSocket write error: {e}");
                                     break;
@@ -193,11 +215,21 @@ pub async fn connect(
                             break;
                         }
                     }
+                    // 分支 4：主动登出信号
+                    _ = shutdown_rx.changed() => {
+                        if *shutdown_rx.borrow() {
+                            let _ = write.close().await;
+                            break 'outer;
+                        }
+                    }
                 }
             }
 
-            // 3. 连接已断开：清理未完成的 pending，准备下一轮重连
+            // 3. 连接已断开：清理未完成的 pending
             pending_for_read.lock().unwrap().clear();
+            if kicked || *shutdown_rx.borrow() {
+                break 'outer;
+            }
             let _ = event_tx_for_read.send(SdkEvent::Disconnected("Connection lost".into()));
         }
     });
@@ -210,10 +242,20 @@ pub async fn connect(
         pending,
         db,
         event_tx,
+        shutdown_tx,
     })
 }
 
 impl WsClient {
+    /// 主动关闭长连接并停止后台重连任务（用于 logout）
+    pub fn close(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    pub fn user_id(&self) -> &str {
+        &self.user_id
+    }
+
     /// 订阅 SDK 事件流（每次调用都会返回一个独立的接收端）
     pub fn subscribe(&self) -> broadcast::Receiver<SdkEvent> {
         self.event_tx.subscribe()
@@ -272,20 +314,35 @@ impl WsClient {
         Ok(STANDARD.decode(&resp.data)?)
     }
 
-    /// 发送单聊文本消息（WSSendMsg = 1003）
-    pub async fn send_text_message(&self, recv_id: &str, text: &str) -> Result<UserSendMsgResp> {
+    /// 构造并发送任意类型的 MsgData（WSSendMsg = 1003）
+    async fn send_msg_data<T: Serialize>(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        ct: i32,
+        elem: &T,
+    ) -> Result<UserSendMsgResp> {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let client_msg_id = format!("rust_{now_ms}");
 
         let msg = MsgData {
             send_id: self.user_id.clone(),
-            recv_id: recv_id.to_string(),
+            recv_id: if session_type == 1 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
+            group_id: if session_type != 1 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
             client_msg_id,
             sender_platform_id: self.platform as i32,
-            session_type: 1,   // 1 = 单聊
-            msg_from: 100,     // 100 = 用户消息
-            content_type: 101, // 101 = 文本消息
-            content: serde_json::to_vec(&serde_json::json!({ "content": text }))?,
+            session_type,
+            msg_from: 100, // 100 = 用户消息
+            content_type: ct,
+            content: serde_json::to_vec(elem)?,
             send_time: now_ms,
             create_time: now_ms,
             ..Default::default()
@@ -295,30 +352,26 @@ impl WsClient {
         Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
     }
 
+    /// 发送单聊文本消息（WSSendMsg = 1003）
+    pub async fn send_text_message(&self, recv_id: &str, text: &str) -> Result<UserSendMsgResp> {
+        let elem = TextElem {
+            content: text.to_string(),
+        };
+        self.send_msg_data(1, recv_id, content_type::TEXT, &elem)
+            .await
+    }
+
+    /// 发送群聊文本消息（content_type = 101）
     pub async fn send_group_text_message(
         &self,
         group_id: &str,
         text: &str,
     ) -> Result<UserSendMsgResp> {
-        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
-        let client_msg_id = format!("rust_{now_ms}");
-
-        let msg = MsgData {
-            send_id: self.user_id.clone(),
-            group_id: group_id.to_string(),
-            client_msg_id,
-            sender_platform_id: self.platform as i32,
-            session_type: 3,   // 3 = ReadGroupChatType（群聊）
-            msg_from: 100,     // 100 = 用户消息
-            content_type: 101, // 101 = 文本消息
-            content: serde_json::to_vec(&serde_json::json!({ "content": text }))?,
-            send_time: now_ms,
-            create_time: now_ms,
-            ..Default::default()
+        let elem = TextElem {
+            content: text.to_string(),
         };
-
-        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
-        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
+        self.send_msg_data(3, group_id, content_type::TEXT, &elem)
+            .await
     }
 
     /// 发送图片消息（content_type = 102，支持单聊和群聊）
@@ -330,47 +383,120 @@ impl WsClient {
         size: i64,
         mime: &str,
     ) -> Result<UserSendMsgResp> {
-        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
-        let client_msg_id = format!("rust_{now_ms}");
-
-        let pic_info = serde_json::json!({
-            "url": url,
-            "size": size,
-            "width": 0,
-            "height": 0,
-            "type": mime,
-        });
-        let content_json = serde_json::json!({
-            "sourcePicture": pic_info,
-            "bigPicture": pic_info,
-            "snapshotPicture": pic_info,
-        });
-
-        let msg = MsgData {
-            send_id: self.user_id.clone(),
-            recv_id: if session_type == 1 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            group_id: if session_type == 3 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            client_msg_id,
-            sender_platform_id: self.platform as i32,
-            session_type,
-            msg_from: 100,
-            content_type: 102, // 102 = Picture
-            content: serde_json::to_vec(&content_json)?,
-            send_time: now_ms,
-            create_time: now_ms,
+        let pic_info = PictureBaseInfo {
+            url: url.to_string(),
+            size,
+            img_type: mime.to_string(),
             ..Default::default()
         };
+        let elem = PictureElem {
+            source_picture: Some(pic_info.clone()),
+            big_picture: Some(pic_info.clone()),
+            snapshot_picture: Some(pic_info),
+            ..Default::default()
+        };
+        self.send_msg_data(session_type, target_id, content_type::PICTURE, &elem)
+            .await
+    }
 
-        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
-        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
+    /// 发送语音消息（content_type = 103）
+    pub async fn send_sound_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &SoundElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::SOUND, elem)
+            .await
+    }
+
+    /// 发送视频消息（content_type = 104）
+    pub async fn send_video_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &VideoElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::VIDEO, elem)
+            .await
+    }
+
+    /// 发送文件消息（content_type = 105）
+    pub async fn send_file_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &FileElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::FILE, elem)
+            .await
+    }
+
+    /// 发送群聊 @ 文本消息（content_type = 106）
+    pub async fn send_at_text_message(
+        &self,
+        group_id: &str,
+        elem: &AtTextElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(3, group_id, content_type::AT_TEXT, elem)
+            .await
+    }
+
+    /// 发送名片消息（content_type = 108）
+    pub async fn send_card_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &CardElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::CARD, elem)
+            .await
+    }
+
+    /// 发送位置消息（content_type = 109）
+    pub async fn send_location_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &LocationElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::LOCATION, elem)
+            .await
+    }
+
+    /// 发送自定义消息（content_type = 110）
+    pub async fn send_custom_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &CustomElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::CUSTOM, elem)
+            .await
+    }
+
+    /// 发送正在输入提示（content_type = 113，单聊）
+    pub async fn send_typing_message(
+        &self,
+        recv_id: &str,
+        msg_tips: &str,
+    ) -> Result<UserSendMsgResp> {
+        let elem = TypingElem {
+            msg_tips: msg_tips.to_string(),
+        };
+        self.send_msg_data(1, recv_id, content_type::TYPING, &elem)
+            .await
+    }
+
+    /// 发送引用回复消息（content_type = 114）
+    pub async fn send_quote_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &QuoteElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::QUOTE, elem)
+            .await
     }
 
     /// 查询当前用户在服务端所有会话的最新 seq（WSGetNewestSeq = 1001）
@@ -483,30 +609,30 @@ fn handle_binary_msg(
     db: &LocalDb,
     event_tx: &broadcast::Sender<SdkEvent>,
     self_user_id: &str,
-) {
+) -> bool {
     // 1. 解外层 JSON 信封
     let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("parse GeneralWsResp failed: {e}");
-            return;
+            return false;
         }
     };
 
     // 如果有正在等待该 msg_incr 的请求，直接把回包交还给它
     if let Some(tx) = pending.lock().unwrap().remove(&resp.msg_incr) {
         let _ = tx.send(resp);
-        return;
+        return false;
     }
 
     // 2. 检查服务端业务错误码
     if resp.err_code != 0 {
         eprintln!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
-        return;
+        return false;
     }
 
     if resp.data.is_empty() {
-        return;
+        return false;
     }
 
     // 3. Base64 解码出内层 Protobuf 字节
@@ -514,7 +640,7 @@ fn handle_binary_msg(
         Ok(b) => b,
         Err(e) => {
             eprintln!("base64 decode failed: {e}");
-            return;
+            return false;
         }
     };
 
@@ -564,8 +690,13 @@ fn handle_binary_msg(
             }
             Err(e) => eprintln!("decode PushMessages failed: {e}"),
         },
+        2002 => {
+            let _ = event_tx.send(SdkEvent::KickedOffline);
+            return true;
+        }
         other => println!("Unhandled req_identifier={other}"),
     }
+    false
 }
 
 /// 根据一批消息更新本地会话摘要与未读数
@@ -602,6 +733,7 @@ fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: 
         latest_msg_content_type: last.content_type,
         latest_msg_send_time: last.send_time,
         unread_count: 0,
+        ..Default::default()
     };
     if let Err(e) = db.upsert_conversation(&conv, unread_delta) {
         eprintln!("upsert conversation failed: {e}");

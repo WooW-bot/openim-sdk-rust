@@ -8,7 +8,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'api.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `state`
+// These functions are ignored because they are not marked as `pub`: `get_http_and_user`, `infer_mime`, `state`, `upload_local_file`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SdkState`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
@@ -80,6 +80,124 @@ Future<String> sendPicture({
   conversationType: conversationType,
   targetId: targetId,
   filePath: filePath,
+);
+
+/// 12. 上传本地语音并发送语音消息（content_type = 103）
+Future<String> sendSound({
+  required int conversationType,
+  required String targetId,
+  required String filePath,
+  required PlatformInt64 duration,
+}) => RustLib.instance.api.crateApiSendSound(
+  conversationType: conversationType,
+  targetId: targetId,
+  filePath: filePath,
+  duration: duration,
+);
+
+/// 13. 上传本地视频（及可选封面）并发送视频消息（content_type = 104）
+Future<String> sendVideo({
+  required int conversationType,
+  required String targetId,
+  required String videoPath,
+  required PlatformInt64 duration,
+  String? snapshotPath,
+}) => RustLib.instance.api.crateApiSendVideo(
+  conversationType: conversationType,
+  targetId: targetId,
+  videoPath: videoPath,
+  duration: duration,
+  snapshotPath: snapshotPath,
+);
+
+/// 14. 上传本地文件并发送文件消息（content_type = 105）
+Future<String> sendFile({
+  required int conversationType,
+  required String targetId,
+  required String filePath,
+  String? fileName,
+}) => RustLib.instance.api.crateApiSendFile(
+  conversationType: conversationType,
+  targetId: targetId,
+  filePath: filePath,
+  fileName: fileName,
+);
+
+/// 15. 发送群聊 @ 文本消息（content_type = 106）
+Future<String> sendAtText({
+  required String groupId,
+  required String text,
+  required List<String> atUserIds,
+}) => RustLib.instance.api.crateApiSendAtText(
+  groupId: groupId,
+  text: text,
+  atUserIds: atUserIds,
+);
+
+/// 16. 发送名片消息（content_type = 108）
+Future<String> sendCard({
+  required int conversationType,
+  required String targetId,
+  required String userId,
+  required String nickname,
+  required String faceUrl,
+  required String ex,
+}) => RustLib.instance.api.crateApiSendCard(
+  conversationType: conversationType,
+  targetId: targetId,
+  userId: userId,
+  nickname: nickname,
+  faceUrl: faceUrl,
+  ex: ex,
+);
+
+/// 17. 发送位置消息（content_type = 109）
+Future<String> sendLocation({
+  required int conversationType,
+  required String targetId,
+  required String description,
+  required double longitude,
+  required double latitude,
+}) => RustLib.instance.api.crateApiSendLocation(
+  conversationType: conversationType,
+  targetId: targetId,
+  description: description,
+  longitude: longitude,
+  latitude: latitude,
+);
+
+/// 18. 发送自定义消息（content_type = 110）
+Future<String> sendCustom({
+  required int conversationType,
+  required String targetId,
+  required String data,
+  required String description,
+  required String extension_,
+}) => RustLib.instance.api.crateApiSendCustom(
+  conversationType: conversationType,
+  targetId: targetId,
+  data: data,
+  description: description,
+  extension_: extension_,
+);
+
+/// 19. 发送正在输入提示（content_type = 113，单聊）
+Future<String> sendTyping({required String recvId, required String msgTips}) =>
+    RustLib.instance.api.crateApiSendTyping(recvId: recvId, msgTips: msgTips);
+
+/// 20. 发送引用回复消息（content_type = 114）
+Future<String> sendQuote({
+  required int conversationType,
+  required String targetId,
+  required String conversationId,
+  required PlatformInt64 quotedSeq,
+  required String text,
+}) => RustLib.instance.api.crateApiSendQuote(
+  conversationType: conversationType,
+  targetId: targetId,
+  conversationId: conversationId,
+  quotedSeq: quotedSeq,
+  text: text,
 );
 
 class FfiConversation {

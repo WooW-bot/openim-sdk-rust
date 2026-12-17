@@ -5,8 +5,15 @@ use anyhow::Result;
 use flutter_rust_bridge::frb;
 use openim_core::auth::get_user_token;
 use openim_core::db::{LocalDb, StoredConversation, StoredMessage};
-use openim_core::http::{GroupProfile, OpenimHttpClient, UserProfile};
-use openim_core::ws::{Platform, SdkEvent, WsClient, connect};
+use openim_core::http::{
+    FriendRequestInfo, GroupMemberProfile, GroupProfile, GroupRequestInfo, OpenimHttpClient,
+    UserProfile,
+};
+use openim_core::message::{
+    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, QuoteElem, SoundElem, VideoElem,
+    build_quoted_msg,
+};
+use openim_core::ws::{LoginStatus, Platform, SdkEvent, WsClient, connect};
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 
@@ -15,6 +22,7 @@ struct SdkState {
     db: Option<Arc<LocalDb>>,
     http: Option<OpenimHttpClient>,
     user_id: Option<String>,
+    login_status: LoginStatus,
 }
 
 static STATE: OnceLock<RwLock<SdkState>> = OnceLock::new();
@@ -26,6 +34,7 @@ fn state() -> &'static RwLock<SdkState> {
             db: None,
             http: None,
             user_id: None,
+            login_status: LoginStatus::Logout,
         })
     })
 }
@@ -74,12 +83,122 @@ pub struct FfiFriend {
     pub remark: String,
 }
 
+/// 暴露给 Flutter 的好友申请记录
+pub struct FfiFriendApplication {
+    pub from_user_id: String,
+    pub from_nickname: String,
+    pub from_face_url: String,
+    pub to_user_id: String,
+    pub to_nickname: String,
+    pub to_face_url: String,
+    pub handle_result: i32,
+    pub req_msg: String,
+    pub create_time: i64,
+    pub handle_msg: String,
+    pub handle_time: i64,
+}
+
+impl From<FriendRequestInfo> for FfiFriendApplication {
+    fn from(r: FriendRequestInfo) -> Self {
+        Self {
+            from_user_id: r.from_user_id,
+            from_nickname: r.from_nickname,
+            from_face_url: r.from_face_url,
+            to_user_id: r.to_user_id,
+            to_nickname: r.to_nickname,
+            to_face_url: r.to_face_url,
+            handle_result: r.handle_result,
+            req_msg: r.req_msg,
+            create_time: r.create_time,
+            handle_msg: r.handle_msg,
+            handle_time: r.handle_time,
+        }
+    }
+}
+
+/// 暴露给 Flutter 的黑名单用户信息
+pub struct FfiBlackInfo {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub create_time: i64,
+}
+
 /// 暴露给 Flutter 的群组信息
 pub struct FfiGroup {
     pub group_id: String,
     pub group_name: String,
     pub face_url: String,
     pub member_count: u32,
+}
+
+impl From<GroupProfile> for FfiGroup {
+    fn from(g: GroupProfile) -> Self {
+        Self {
+            group_id: g.group_id,
+            group_name: g.group_name,
+            face_url: g.face_url,
+            member_count: g.member_count,
+        }
+    }
+}
+
+/// 暴露给 Flutter 的群成员信息
+pub struct FfiGroupMember {
+    pub group_id: String,
+    pub user_id: String,
+    pub role_level: i32,
+    pub join_time: i64,
+    pub nickname: String,
+    pub face_url: String,
+    pub mute_end_time: i64,
+}
+
+impl From<GroupMemberProfile> for FfiGroupMember {
+    fn from(m: GroupMemberProfile) -> Self {
+        Self {
+            group_id: m.group_id,
+            user_id: m.user_id,
+            role_level: m.role_level,
+            join_time: m.join_time,
+            nickname: m.nickname,
+            face_url: m.face_url,
+            mute_end_time: m.mute_end_time,
+        }
+    }
+}
+
+/// 暴露给 Flutter 的进群申请记录
+pub struct FfiGroupApplication {
+    pub group_id: String,
+    pub group_name: String,
+    pub group_face_url: String,
+    pub user_id: String,
+    pub nickname: String,
+    pub user_face_url: String,
+    pub handle_result: i32,
+    pub req_msg: String,
+    pub handle_msg: String,
+    pub req_time: i64,
+    pub handle_time: i64,
+}
+
+impl From<GroupRequestInfo> for FfiGroupApplication {
+    fn from(r: GroupRequestInfo) -> Self {
+        Self {
+            group_id: r.group_id,
+            group_name: r.group_name,
+            group_face_url: r.group_face_url,
+            user_id: r.user_id,
+            nickname: r.nickname,
+            user_face_url: r.user_face_url,
+            handle_result: r.handle_result,
+            req_msg: r.req_msg,
+            handle_msg: r.handle_msg,
+            req_time: r.req_time,
+            handle_time: r.handle_time,
+        }
+    }
 }
 
 impl From<StoredConversation> for FfiConversation {
@@ -102,6 +221,8 @@ impl From<StoredConversation> for FfiConversation {
 pub enum FfiEvent {
     Connected,
     Disconnected { reason: String },
+    KickedOffline,
+    UserTokenExpired,
     NewMessage { msg: FfiMessage },
     MsgRevoked { conversation_id: String, seq: i64 },
 }
@@ -112,7 +233,7 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-/// 1. 登录并连接本地服务端
+/// 1. 开发快捷登录（通过 admin secret 获取 token 并建连）
 pub async fn login_and_connect(
     api_addr: String,
     ws_addr: String,
@@ -120,17 +241,77 @@ pub async fn login_and_connect(
     db_path: String,
 ) -> Result<()> {
     let platform = Platform::Linux;
-    let token = get_user_token(&api_addr, "openIM123", "imAdmin", &user_id, platform).await?;
-    let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
-    let db = Arc::new(LocalDb::open(&db_path)?);
-    let client = connect(&ws_addr, &user_id, &token, platform, Arc::clone(&db)).await?;
+    {
+        let mut guard = state().write().await;
+        if let Some(old) = guard.client.take() {
+            old.close();
+        }
+        guard.login_status = LoginStatus::Logging;
+    }
+
+    let token = match get_user_token(&api_addr, "openIM123", "imAdmin", &user_id, platform).await {
+        Ok(t) => t,
+        Err(e) => {
+            state().write().await.login_status = LoginStatus::Logout;
+            return Err(e);
+        }
+    };
+    login_with_token(api_addr, ws_addr, user_id, token, platform as i32, db_path).await
+}
+
+/// 1b. 生产环境登录（使用业务服务端下发的 token 直接建连）
+pub async fn login_with_token(
+    api_addr: String,
+    ws_addr: String,
+    user_id: String,
+    token: String,
+    platform_id: i32,
+    db_path: String,
+) -> Result<()> {
+    let platform = match platform_id {
+        1 => Platform::Ios,
+        2 => Platform::Android,
+        3 => Platform::Windows,
+        4 => Platform::Osx,
+        5 => Platform::Web,
+        7 => Platform::Linux,
+        8 => Platform::AndroidPad,
+        9 => Platform::IPad,
+        11 => Platform::HarmonyOs,
+        _ => Platform::Linux,
+    };
+
+    {
+        let mut guard = state().write().await;
+        if let Some(old) = guard.client.take() {
+            old.close();
+        }
+        guard.login_status = LoginStatus::Logging;
+    }
+
+    let res: Result<(OpenimHttpClient, Arc<LocalDb>, WsClient)> = async {
+        let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
+        let db = Arc::new(LocalDb::open(&db_path)?);
+        let client = connect(&ws_addr, &user_id, &token, platform, Arc::clone(&db)).await?;
+        Ok((http, db, client))
+    }
+    .await;
 
     let mut guard = state().write().await;
-    guard.client = Some(client);
-    guard.db = Some(db);
-    guard.http = Some(http);
-    guard.user_id = Some(user_id);
-    Ok(())
+    match res {
+        Ok((http, db, client)) => {
+            guard.client = Some(client);
+            guard.db = Some(db);
+            guard.http = Some(http);
+            guard.user_id = Some(user_id);
+            guard.login_status = LoginStatus::Logged;
+            Ok(())
+        }
+        Err(e) => {
+            guard.login_status = LoginStatus::Logout;
+            Err(e)
+        }
+    }
 }
 
 /// 2. 订阅事件流（在 Dart 侧直接得到一个 Stream<FfiEvent>）
@@ -156,6 +337,8 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
                 conversation_id,
                 seq,
             },
+            SdkEvent::KickedOffline => FfiEvent::KickedOffline,
+            SdkEvent::UserTokenExpired => FfiEvent::UserTokenExpired,
         };
         if sink.add(ffi_ev).is_err() {
             break; // Flutter 页面关闭订阅时退出
@@ -359,62 +542,713 @@ pub async fn revoke_message(conversation_id: String, seq: i64) -> Result<()> {
     Ok(())
 }
 
+async fn get_http_and_user() -> Result<(OpenimHttpClient, String)> {
+    let guard = state().read().await;
+    let http = guard
+        .http
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let user_id = guard
+        .user_id
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    Ok((http, user_id))
+}
+
+fn infer_mime(ext: &str) -> &'static str {
+    match ext {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "m4a" | "aac" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "amr" => "audio/amr",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "zip" => "application/zip",
+        _ => "application/octet-stream",
+    }
+}
+
+/// 读取本地文件并上传，返回 (url, file_name, size, ext, mime)
+async fn upload_local_file(
+    http: &OpenimHttpClient,
+    user_id: &str,
+    file_path: &str,
+    default_name: &str,
+    override_name: Option<&str>,
+) -> Result<(String, String, i64, String, String)> {
+    let bytes = std::fs::read(file_path)?;
+    let path_obj = std::path::Path::new(file_path);
+    let file_name = override_name
+        .map(str::to_string)
+        .or_else(|| {
+            path_obj
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| default_name.to_string());
+    let ext = path_obj
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = infer_mime(&ext).to_string();
+    let size = bytes.len() as i64;
+    let url = http.upload_file(user_id, &file_name, &mime, &bytes).await?;
+    Ok((url, file_name, size, ext, mime))
+}
+
 /// 11. 上传本地图片并发送图片消息（支持单聊 1 和群聊 3）
 pub async fn send_picture(
     conversation_type: i32,
     target_id: String,
     file_path: String,
 ) -> Result<String> {
-    let (http, user_id) = {
-        let guard = state().read().await;
-        let http = guard
-            .http
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        let user_id = guard
-            .user_id
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        // 注意：下面要 await，所以先把 client 需要的字段或整个调用安排好；
-        // 这里我们持读锁时不能跨 await 把 guard 带出去，如果 WsClient 没有 Clone，
-        // 可以直接在下面重新获取读锁，或者先完成 upload_file 再拿锁发消息！
-        (http, user_id)
-    };
+    let (http, user_id) = get_http_and_user().await?;
+    let (url, _, size, _, mime) =
+        upload_local_file(&http, &user_id, &file_path, "image.png", None).await?;
 
-    let bytes = std::fs::read(&file_path)?;
-    let path_obj = std::path::Path::new(&file_path);
-    let file_name = path_obj
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("image.png");
-    let mime = match path_obj
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        _ => "image/png",
-    };
-
-    // 1. 先上传图片拿到 URL（不占用全局状态锁）
-    let url = http.upload_file(&user_id, file_name, mime, &bytes).await?;
-    // 2. 再发 WebSocket 图片消息
     let guard = state().read().await;
     let client = guard
         .client
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
     let resp = client
-        .send_picture_message(
-            conversation_type,
-            &target_id,
-            &url,
-            bytes.len() as i64,
-            mime,
-        )
+        .send_picture_message(conversation_type, &target_id, &url, size, &mime)
         .await?;
     Ok(resp.server_msg_id)
+}
+
+/// 12. 上传本地语音并发送语音消息（content_type = 103）
+pub async fn send_sound(
+    conversation_type: i32,
+    target_id: String,
+    file_path: String,
+    duration: i64,
+) -> Result<String> {
+    let (http, user_id) = get_http_and_user().await?;
+    let (url, _, size, ext, _) =
+        upload_local_file(&http, &user_id, &file_path, "sound.m4a", None).await?;
+
+    let elem = SoundElem {
+        sound_path: file_path,
+        source_url: url,
+        data_size: size,
+        duration,
+        sound_type: ext,
+        ..Default::default()
+    };
+
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_sound_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 13. 上传本地视频（及可选封面）并发送视频消息（content_type = 104）
+pub async fn send_video(
+    conversation_type: i32,
+    target_id: String,
+    video_path: String,
+    duration: i64,
+    snapshot_path: Option<String>,
+) -> Result<String> {
+    let (http, user_id) = get_http_and_user().await?;
+    let (video_url, _, video_size, video_ext, _) =
+        upload_local_file(&http, &user_id, &video_path, "video.mp4", None).await?;
+
+    let (snapshot_url, snapshot_size, snapshot_ext, snap_path_str) =
+        if let Some(ref snap) = snapshot_path {
+            if !snap.is_empty() {
+                let (s_url, _, s_size, s_ext, _) =
+                    upload_local_file(&http, &user_id, snap, "snapshot.jpg", None).await?;
+                (s_url, s_size, s_ext, snap.clone())
+            } else {
+                (String::new(), 0, String::new(), String::new())
+            }
+        } else {
+            (String::new(), 0, String::new(), String::new())
+        };
+
+    let elem = VideoElem {
+        video_path,
+        video_url,
+        video_type: video_ext,
+        video_size,
+        duration,
+        snapshot_path: snap_path_str,
+        snapshot_url,
+        snapshot_size,
+        snapshot_type: snapshot_ext,
+        ..Default::default()
+    };
+
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_video_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 14. 上传本地文件并发送文件消息（content_type = 105）
+pub async fn send_file(
+    conversation_type: i32,
+    target_id: String,
+    file_path: String,
+    file_name: Option<String>,
+) -> Result<String> {
+    let (http, user_id) = get_http_and_user().await?;
+    let (url, resolved_name, size, ext, _) = upload_local_file(
+        &http,
+        &user_id,
+        &file_path,
+        "file.bin",
+        file_name.as_deref(),
+    )
+    .await?;
+
+    let elem = FileElem {
+        file_path,
+        source_url: url,
+        file_name: resolved_name,
+        file_size: size,
+        file_type: ext,
+        ..Default::default()
+    };
+
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_file_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 15. 发送群聊 @ 文本消息（content_type = 106）
+pub async fn send_at_text(
+    group_id: String,
+    text: String,
+    at_user_ids: Vec<String>,
+) -> Result<String> {
+    let elem = AtTextElem {
+        text,
+        at_user_list: at_user_ids,
+        ..Default::default()
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client.send_at_text_message(&group_id, &elem).await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 16. 发送名片消息（content_type = 108）
+pub async fn send_card(
+    conversation_type: i32,
+    target_id: String,
+    user_id: String,
+    nickname: String,
+    face_url: String,
+    ex: String,
+) -> Result<String> {
+    let elem = CardElem {
+        user_id,
+        nickname,
+        face_url,
+        ex,
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_card_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 17. 发送位置消息（content_type = 109）
+pub async fn send_location(
+    conversation_type: i32,
+    target_id: String,
+    description: String,
+    longitude: f64,
+    latitude: f64,
+) -> Result<String> {
+    let elem = LocationElem {
+        description,
+        longitude,
+        latitude,
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_location_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 18. 发送自定义消息（content_type = 110）
+pub async fn send_custom(
+    conversation_type: i32,
+    target_id: String,
+    data: String,
+    description: String,
+    extension: String,
+) -> Result<String> {
+    let elem = CustomElem {
+        data,
+        description,
+        extension,
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_custom_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 19. 发送正在输入提示（content_type = 113，单聊）
+pub async fn send_typing(recv_id: String, msg_tips: String) -> Result<String> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client.send_typing_message(&recv_id, &msg_tips).await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 20. 发送引用回复消息（content_type = 114）
+pub async fn send_quote(
+    conversation_type: i32,
+    target_id: String,
+    conversation_id: String,
+    quoted_seq: i64,
+    text: String,
+) -> Result<String> {
+    let quoted_opt = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        db.get_message_by_seq(&conversation_id, quoted_seq)?
+    };
+
+    let quoted = quoted_opt.ok_or_else(|| {
+        anyhow::anyhow!("quoted message not found: conv={conversation_id}, seq={quoted_seq}")
+    })?;
+
+    let quoted_msg = build_quoted_msg(
+        &quoted.conversation_id,
+        quoted.seq,
+        &quoted.server_msg_id,
+        &quoted.send_id,
+        quoted.content_type,
+        &quoted.content,
+        quoted.send_time,
+    );
+    let elem = QuoteElem {
+        text,
+        quote_message: Some(quoted_msg),
+    };
+
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_quote_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+async fn get_db() -> Result<Arc<LocalDb>> {
+    let guard = state().read().await;
+    guard
+        .db
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("db not initialized"))
+}
+
+/// 21. 分页查询本地历史消息（start_seq <= 0 时从最新消息开始）
+pub async fn get_history_messages(
+    conversation_id: String,
+    start_seq: i64,
+    count: i64,
+) -> Result<Vec<FfiMessage>> {
+    let db = get_db().await?;
+    let msgs = db.list_messages_before(&conversation_id, start_seq, count)?;
+    Ok(msgs.into_iter().map(FfiMessage::from).collect())
+}
+
+/// 22. 删除本地指定消息
+pub async fn delete_message(conversation_id: String, seq: i64) -> Result<()> {
+    let db = get_db().await?;
+    db.delete_message(&conversation_id, seq)
+}
+
+/// 23. 清空会话消息（同时清空服务端与本地）
+pub async fn clear_conversation_messages(conversation_id: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    http.clear_conversation_msg(&user_id, &conversation_id)
+        .await?;
+    db.clear_conversation_messages(&conversation_id)
+}
+
+/// 24. 本地搜索消息（conversation_id 为 None 时搜索全部会话）
+pub async fn search_local_messages(
+    conversation_id: Option<String>,
+    keyword: String,
+    limit: i64,
+) -> Result<Vec<FfiMessage>> {
+    let db = get_db().await?;
+    let msgs = db.search_messages(conversation_id.as_deref(), &keyword, limit)?;
+    Ok(msgs.into_iter().map(FfiMessage::from).collect())
+}
+
+/// 25. 发送已读回执并清零本地未读数
+pub async fn mark_messages_read(
+    conversation_id: String,
+    has_read_seq: i64,
+    seqs: Vec<i64>,
+) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    http.mark_conversation_as_read(&user_id, &conversation_id, has_read_seq, &seqs)
+        .await?;
+    db.clear_unread(&conversation_id)
+}
+
+/// 26. 设置会话置顶
+pub async fn set_conversation_pinned(
+    conversation_id: String,
+    conversation_type: i32,
+    is_pinned: bool,
+) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    http.set_conversation_pinned(&user_id, &conversation_id, conversation_type, is_pinned)
+        .await?;
+    db.set_conversation_pinned(&conversation_id, is_pinned)
+}
+
+/// 27. 设置会话免打扰（0=正常, 1=接收不提醒, 2=屏蔽）
+pub async fn set_conversation_recv_msg_opt(
+    conversation_id: String,
+    conversation_type: i32,
+    recv_msg_opt: i32,
+) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    http.set_conversation_recv_msg_opt(&user_id, &conversation_id, conversation_type, recv_msg_opt)
+        .await?;
+    db.set_conversation_recv_msg_opt(&conversation_id, recv_msg_opt)
+}
+
+/// 28. 登出并关闭长连接、清理内存会话状态
+pub async fn logout() -> Result<()> {
+    let mut guard = state().write().await;
+    if let Some(client) = guard.client.take() {
+        client.close();
+    }
+    guard.http = None;
+    guard.db = None;
+    guard.user_id = None;
+    guard.login_status = LoginStatus::Logout;
+    Ok(())
+}
+
+/// 29. 获取当前登录状态（1=未登录/已登出, 2=登录中, 3=已登录）
+pub async fn get_login_status() -> i32 {
+    state().read().await.login_status as i32
+}
+
+/// 30. 获取当前已登录的 userID（未登录返回 None）
+pub async fn get_login_user() -> Option<String> {
+    state().read().await.user_id.clone()
+}
+
+/// 31. 发送好友申请
+pub async fn add_friend(to_user_id: String, req_msg: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.add_friend(&user_id, &to_user_id, &req_msg).await
+}
+
+/// 32. 删除好友
+pub async fn delete_friend(friend_user_id: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.delete_friend(&user_id, &friend_user_id).await
+}
+
+/// 33. 同意好友申请
+pub async fn accept_friend_application(from_user_id: String, handle_msg: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.respond_friend_apply(&user_id, &from_user_id, 1, &handle_msg)
+        .await
+}
+
+/// 34. 拒绝好友申请
+pub async fn refuse_friend_application(from_user_id: String, handle_msg: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.respond_friend_apply(&user_id, &from_user_id, -1, &handle_msg)
+        .await
+}
+
+/// 35. 获取收到的好友申请列表
+pub async fn get_recv_friend_application_list() -> Result<Vec<FfiFriendApplication>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_recv_friend_application_list(&user_id).await?;
+    Ok(list.into_iter().map(FfiFriendApplication::from).collect())
+}
+
+/// 36. 获取自己发出的好友申请列表
+pub async fn get_self_friend_application_list() -> Result<Vec<FfiFriendApplication>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_self_friend_application_list(&user_id).await?;
+    Ok(list.into_iter().map(FfiFriendApplication::from).collect())
+}
+
+/// 37. 修改好友备注
+pub async fn set_friend_remark(friend_user_id: String, remark: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.set_friend_remark(&user_id, &friend_user_id, &remark)
+        .await
+}
+
+/// 38. 拉黑用户
+pub async fn add_black(black_user_id: String, ex: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.add_black(&user_id, &black_user_id, &ex).await
+}
+
+/// 39. 移出黑名单
+pub async fn remove_black(black_user_id: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.remove_black(&user_id, &black_user_id).await
+}
+
+/// 40. 获取黑名单列表
+pub async fn get_black_list() -> Result<Vec<FfiBlackInfo>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_black_list(&user_id).await?;
+    Ok(list
+        .into_iter()
+        .map(|b| FfiBlackInfo {
+            user_id: b.black_user_info.user_id,
+            nickname: b.black_user_info.nickname,
+            face_url: b.black_user_info.face_url,
+            create_time: b.create_time,
+        })
+        .collect())
+}
+
+/// 41. 创建群聊
+pub async fn create_group(
+    group_name: String,
+    face_url: String,
+    introduction: String,
+    notification: String,
+    member_user_ids: Vec<String>,
+) -> Result<FfiGroup> {
+    let (http, user_id) = get_http_and_user().await?;
+    let g = http
+        .create_group(
+            &user_id,
+            &group_name,
+            &face_url,
+            &introduction,
+            &notification,
+            &member_user_ids,
+        )
+        .await?;
+    Ok(FfiGroup::from(g))
+}
+
+/// 42. 申请加入群聊（join_source: 2=邀请, 3=搜索, 4=二维码）
+pub async fn join_group(group_id: String, req_msg: String, join_source: i32) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.join_group(&user_id, &group_id, &req_msg, join_source)
+        .await
+}
+
+/// 43. 退出群聊
+pub async fn quit_group(group_id: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.quit_group(&user_id, &group_id).await
+}
+
+/// 44. 解散群聊
+pub async fn dismiss_group(group_id: String) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.dismiss_group(&group_id).await
+}
+
+/// 45. 修改群资料/群公告
+pub async fn set_group_info(
+    group_id: String,
+    group_name: Option<String>,
+    face_url: Option<String>,
+    notification: Option<String>,
+    introduction: Option<String>,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_info(
+        &group_id,
+        group_name.as_deref(),
+        face_url.as_deref(),
+        notification.as_deref(),
+        introduction.as_deref(),
+    )
+    .await
+}
+
+/// 46. 邀请用户进群
+pub async fn invite_user_to_group(
+    group_id: String,
+    reason: String,
+    user_ids: Vec<String>,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.invite_user_to_group(&group_id, &reason, &user_ids)
+        .await
+}
+
+/// 47. 踢出群成员
+pub async fn kick_group_member(
+    group_id: String,
+    reason: String,
+    user_ids: Vec<String>,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.kick_group_member(&group_id, &reason, &user_ids).await
+}
+
+/// 48. 转让群主
+pub async fn transfer_group_owner(group_id: String, new_owner_user_id: String) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.transfer_group_owner(&group_id, &new_owner_user_id)
+        .await
+}
+
+/// 49. 分页获取群成员列表（filter: 0=全部, 1=群主, 2=管理员, 3=普通成员）
+pub async fn get_group_member_list(
+    group_id: String,
+    filter: i32,
+    page_number: i32,
+    show_number: i32,
+) -> Result<Vec<FfiGroupMember>> {
+    let (http, _) = get_http_and_user().await?;
+    let list = http
+        .get_group_member_list(&group_id, filter, page_number, show_number)
+        .await?;
+    Ok(list.into_iter().map(FfiGroupMember::from).collect())
+}
+
+/// 50. 设置群成员角色（role_level: 20=普通成员, 60=管理员）
+pub async fn set_group_member_role(
+    group_id: String,
+    user_id: String,
+    role_level: i32,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_member_info(&group_id, &user_id, Some(role_level), None)
+        .await
+}
+
+/// 51. 修改群成员群内昵称
+pub async fn set_group_member_nickname(
+    group_id: String,
+    user_id: String,
+    nickname: String,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_member_info(&group_id, &user_id, None, Some(&nickname))
+        .await
+}
+
+/// 52. 禁言/取消禁言群成员（muted_seconds == 0 表示取消禁言）
+pub async fn mute_group_member(
+    group_id: String,
+    user_id: String,
+    muted_seconds: u32,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.mute_group_member(&group_id, &user_id, muted_seconds)
+        .await
+}
+
+/// 53. 全员禁言/取消全员禁言
+pub async fn mute_group(group_id: String, mute: bool) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.mute_group(&group_id, mute).await
+}
+
+/// 54. 获取收到的进群申请列表
+pub async fn get_recv_group_application_list() -> Result<Vec<FfiGroupApplication>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_recv_group_application_list(&user_id).await?;
+    Ok(list.into_iter().map(FfiGroupApplication::from).collect())
+}
+
+/// 55. 获取自己发出的进群申请列表
+pub async fn get_self_group_application_list() -> Result<Vec<FfiGroupApplication>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_self_group_application_list(&user_id).await?;
+    Ok(list.into_iter().map(FfiGroupApplication::from).collect())
+}
+
+/// 56. 同意进群申请
+pub async fn accept_group_application(
+    group_id: String,
+    from_user_id: String,
+    handle_msg: String,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.respond_group_application(&group_id, &from_user_id, &handle_msg, 1)
+        .await
+}
+
+/// 57. 拒绝进群申请
+pub async fn refuse_group_application(
+    group_id: String,
+    from_user_id: String,
+    handle_msg: String,
+) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.respond_group_application(&group_id, &from_user_id, &handle_msg, -1)
+        .await
 }

@@ -64,8 +64,54 @@ pub struct UserProfile {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FriendProfile {
+    #[serde(default)]
     pub remark: String,
     pub friend_user: UserProfile,
+}
+
+/// 好友申请记录（对应 sdkws.FriendRequest）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FriendRequestInfo {
+    #[serde(rename = "fromUserID", default)]
+    pub from_user_id: String,
+    #[serde(default)]
+    pub from_nickname: String,
+    #[serde(rename = "fromFaceURL", default)]
+    pub from_face_url: String,
+    #[serde(rename = "toUserID", default)]
+    pub to_user_id: String,
+    #[serde(default)]
+    pub to_nickname: String,
+    #[serde(rename = "toFaceURL", default)]
+    pub to_face_url: String,
+    #[serde(default)]
+    pub handle_result: i32,
+    #[serde(default)]
+    pub req_msg: String,
+    #[serde(default)]
+    pub create_time: i64,
+    #[serde(default)]
+    pub handle_msg: String,
+    #[serde(default)]
+    pub handle_time: i64,
+    #[serde(default)]
+    pub ex: String,
+}
+
+/// 黑名单信息（对应 sdkws.BlackInfo）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlackProfile {
+    #[serde(rename = "ownerUserID", default)]
+    pub owner_user_id: String,
+    #[serde(rename = "blockUserID", default)]
+    pub block_user_id: String,
+    pub black_user_info: UserProfile,
+    #[serde(default)]
+    pub create_time: i64,
+    #[serde(default)]
+    pub ex: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -77,6 +123,58 @@ pub struct GroupProfile {
     #[serde(rename = "faceURL")]
     pub face_url: String,
     pub member_count: u32,
+}
+
+/// 群成员信息（对应 sdkws.GroupMemberFullInfo）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupMemberProfile {
+    #[serde(rename = "groupID", default)]
+    pub group_id: String,
+    #[serde(rename = "userID", default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub role_level: i32,
+    #[serde(default)]
+    pub join_time: i64,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(rename = "faceURL", default)]
+    pub face_url: String,
+    #[serde(default)]
+    pub mute_end_time: i64,
+    #[serde(default)]
+    pub ex: String,
+}
+
+/// 进群申请记录（对应 sdkws.GroupRequest）
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupRequestInfo {
+    #[serde(rename = "groupID", default)]
+    pub group_id: String,
+    #[serde(default)]
+    pub group_name: String,
+    #[serde(rename = "groupFaceURL", default)]
+    pub group_face_url: String,
+    #[serde(rename = "userID", default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(rename = "userFaceURL", default)]
+    pub user_face_url: String,
+    #[serde(default)]
+    pub handle_result: i32,
+    #[serde(default)]
+    pub req_msg: String,
+    #[serde(default)]
+    pub handle_msg: String,
+    #[serde(default)]
+    pub req_time: i64,
+    #[serde(default)]
+    pub handle_time: i64,
+    #[serde(default)]
+    pub ex: String,
 }
 
 /// OpenIM REST API 通用客户端
@@ -344,5 +442,492 @@ impl OpenimHttpClient {
             "userID": user_id,
         });
         self.post_empty("/msg/revoke_msg", &body).await
+    }
+
+    /// 标记会话消息已读（/msg/mark_conversation_as_read）
+    pub async fn mark_conversation_as_read(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        has_read_seq: i64,
+        seqs: &[i64],
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "userID": user_id,
+            "conversationID": conversation_id,
+            "hasReadSeq": has_read_seq,
+            "seqs": seqs,
+        });
+        self.post_empty("/msg/mark_conversation_as_read", &body)
+            .await
+    }
+
+    /// 清空服务端指定会话消息（/msg/clear_conversation_msg）
+    pub async fn clear_conversation_msg(&self, user_id: &str, conversation_id: &str) -> Result<()> {
+        let body = serde_json::json!({
+            "userID": user_id,
+            "conversationIDs": [conversation_id],
+        });
+        self.post_empty("/msg/clear_conversation_msg", &body).await
+    }
+
+    /// 更新服务端会话属性（置顶 / 免打扰）
+    async fn set_conversations(&self, user_id: &str, conversation: serde_json::Value) -> Result<()> {
+        let body = serde_json::json!({
+            "userIDs": [user_id],
+            "conversation": conversation,
+        });
+        self.post_empty("/conversation/set_conversations", &body)
+            .await
+    }
+
+    /// 设置会话置顶（/conversation/set_conversations）
+    pub async fn set_conversation_pinned(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        conversation_type: i32,
+        is_pinned: bool,
+    ) -> Result<()> {
+        let conv = serde_json::json!({
+            "conversationID": conversation_id,
+            "conversationType": conversation_type,
+            "isPinned": is_pinned,
+        });
+        self.set_conversations(user_id, conv).await
+    }
+
+    /// 设置会话免打扰（/conversation/set_conversations）
+    pub async fn set_conversation_recv_msg_opt(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        conversation_type: i32,
+        recv_msg_opt: i32,
+    ) -> Result<()> {
+        let conv = serde_json::json!({
+            "conversationID": conversation_id,
+            "conversationType": conversation_type,
+            "recvMsgOpt": recv_msg_opt,
+        });
+        self.set_conversations(user_id, conv).await
+    }
+
+    /// 发送好友申请（/friend/add_friend）
+    pub async fn add_friend(
+        &self,
+        from_user_id: &str,
+        to_user_id: &str,
+        req_msg: &str,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "fromUserID": from_user_id,
+            "toUserID": to_user_id,
+            "reqMsg": req_msg,
+            "ex": "",
+        });
+        self.post_empty("/friend/add_friend", &body).await
+    }
+
+    /// 删除好友（/friend/delete_friend）
+    pub async fn delete_friend(&self, owner_user_id: &str, friend_user_id: &str) -> Result<()> {
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "friendUserID": friend_user_id,
+        });
+        self.post_empty("/friend/delete_friend", &body).await
+    }
+
+    /// 处理好友申请（/friend/add_friend_response，handle_result: 1=同意, -1=拒绝）
+    pub async fn respond_friend_apply(
+        &self,
+        to_user_id: &str,
+        from_user_id: &str,
+        handle_result: i32,
+        handle_msg: &str,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "fromUserID": from_user_id,
+            "toUserID": to_user_id,
+            "handleResult": handle_result,
+            "handleMsg": handle_msg,
+        });
+        self.post_empty("/friend/add_friend_response", &body).await
+    }
+
+    /// 获取收到的好友申请列表（/friend/get_friend_apply_list）
+    pub async fn get_recv_friend_application_list(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<FriendRequestInfo>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(rename = "FriendRequests", default)]
+            friend_requests: Option<Vec<FriendRequestInfo>>,
+        }
+
+        let body = serde_json::json!({
+            "userID": user_id,
+            "pagination": { "pageNumber": 1, "showNumber": 100 },
+        });
+        let res: Resp = self.post("/friend/get_friend_apply_list", &body).await?;
+        Ok(res.friend_requests.unwrap_or_default())
+    }
+
+    /// 获取自己发出的好友申请列表（/friend/get_self_friend_apply_list）
+    pub async fn get_self_friend_application_list(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<FriendRequestInfo>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(rename = "friendRequests", default)]
+            friend_requests: Option<Vec<FriendRequestInfo>>,
+        }
+
+        let body = serde_json::json!({
+            "userID": user_id,
+            "pagination": { "pageNumber": 1, "showNumber": 100 },
+        });
+        let res: Resp = self
+            .post("/friend/get_self_friend_apply_list", &body)
+            .await?;
+        Ok(res.friend_requests.unwrap_or_default())
+    }
+
+    /// 修改好友备注（/friend/update_friends）
+    pub async fn set_friend_remark(
+        &self,
+        owner_user_id: &str,
+        friend_user_id: &str,
+        remark: &str,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "friendUserIDs": [friend_user_id],
+            "remark": remark,
+        });
+        self.post_empty("/friend/update_friends", &body).await
+    }
+
+    /// 拉黑用户（/friend/add_black）
+    pub async fn add_black(&self, owner_user_id: &str, black_user_id: &str, ex: &str) -> Result<()> {
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "blackUserID": black_user_id,
+            "ex": ex,
+        });
+        self.post_empty("/friend/add_black", &body).await
+    }
+
+    /// 移出黑名单（/friend/remove_black）
+    pub async fn remove_black(&self, owner_user_id: &str, black_user_id: &str) -> Result<()> {
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "blackUserID": black_user_id,
+        });
+        self.post_empty("/friend/remove_black", &body).await
+    }
+
+    /// 获取黑名单列表（/friend/get_black_list）
+    pub async fn get_black_list(&self, user_id: &str) -> Result<Vec<BlackProfile>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            blacks: Option<Vec<BlackProfile>>,
+        }
+
+        let body = serde_json::json!({
+            "userID": user_id,
+            "pagination": { "pageNumber": 1, "showNumber": 100 },
+        });
+        let res: Resp = self.post("/friend/get_black_list", &body).await?;
+        Ok(res.blacks.unwrap_or_default())
+    }
+
+    /// 创建群聊（/group/create_group，groupType = 2 为工作群）
+    pub async fn create_group(
+        &self,
+        owner_user_id: &str,
+        group_name: &str,
+        face_url: &str,
+        introduction: &str,
+        notification: &str,
+        member_user_ids: &[String],
+    ) -> Result<GroupProfile> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            group_info: GroupProfile,
+        }
+
+        let body = serde_json::json!({
+            "memberUserIDs": member_user_ids,
+            "adminUserIDs": [],
+            "ownerUserID": owner_user_id,
+            "groupInfo": {
+                "groupName": group_name,
+                "faceURL": face_url,
+                "introduction": introduction,
+                "notification": notification,
+                "groupType": 2,
+                "creatorUserID": owner_user_id,
+            },
+        });
+        let res: Resp = self.post("/group/create_group", &body).await?;
+        Ok(res.group_info)
+    }
+
+    /// 申请加入群聊（/group/join_group）
+    pub async fn join_group(
+        &self,
+        user_id: &str,
+        group_id: &str,
+        req_msg: &str,
+        join_source: i32,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "reqMessage": req_msg,
+            "joinSource": join_source,
+            "inviterUserID": user_id,
+            "ex": "",
+        });
+        self.post_empty("/group/join_group", &body).await
+    }
+
+    /// 退出群聊（/group/quit_group）
+    pub async fn quit_group(&self, user_id: &str, group_id: &str) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "userID": user_id,
+        });
+        self.post_empty("/group/quit_group", &body).await
+    }
+
+    /// 解散群聊（/group/dismiss_group）
+    pub async fn dismiss_group(&self, group_id: &str) -> Result<()> {
+        let body = serde_json::json!({ "groupID": group_id });
+        self.post_empty("/group/dismiss_group", &body).await
+    }
+
+    /// 修改群资料/群公告（/group/set_group_info_ex）
+    pub async fn set_group_info(
+        &self,
+        group_id: &str,
+        group_name: Option<&str>,
+        face_url: Option<&str>,
+        notification: Option<&str>,
+        introduction: Option<&str>,
+    ) -> Result<()> {
+        let mut map = serde_json::Map::new();
+        map.insert("groupID".into(), serde_json::json!(group_id));
+        if let Some(v) = group_name {
+            map.insert("groupName".into(), serde_json::json!(v));
+        }
+        if let Some(v) = face_url {
+            map.insert("faceURL".into(), serde_json::json!(v));
+        }
+        if let Some(v) = notification {
+            map.insert("notification".into(), serde_json::json!(v));
+        }
+        if let Some(v) = introduction {
+            map.insert("introduction".into(), serde_json::json!(v));
+        }
+        self.post_empty("/group/set_group_info_ex", &serde_json::Value::Object(map))
+            .await
+    }
+
+    /// 邀请用户进群（/group/invite_user_to_group）
+    pub async fn invite_user_to_group(
+        &self,
+        group_id: &str,
+        reason: &str,
+        user_ids: &[String],
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "reason": reason,
+            "invitedUserIDs": user_ids,
+        });
+        self.post_empty("/group/invite_user_to_group", &body).await
+    }
+
+    /// 踢出群成员（/group/kick_group）
+    pub async fn kick_group_member(
+        &self,
+        group_id: &str,
+        reason: &str,
+        user_ids: &[String],
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "reason": reason,
+            "kickedUserIDs": user_ids,
+        });
+        self.post_empty("/group/kick_group", &body).await
+    }
+
+    /// 转让群主（/group/transfer_group）
+    pub async fn transfer_group_owner(
+        &self,
+        group_id: &str,
+        new_owner_user_id: &str,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "newOwnerUserID": new_owner_user_id,
+        });
+        self.post_empty("/group/transfer_group", &body).await
+    }
+
+    /// 分页获取群成员列表（/group/get_group_member_list）
+    pub async fn get_group_member_list(
+        &self,
+        group_id: &str,
+        filter: i32,
+        page_number: i32,
+        show_number: i32,
+    ) -> Result<Vec<GroupMemberProfile>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            members: Option<Vec<GroupMemberProfile>>,
+        }
+
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "filter": filter,
+            "pagination": {
+                "pageNumber": page_number,
+                "showNumber": show_number,
+            },
+        });
+        let res: Resp = self.post("/group/get_group_member_list", &body).await?;
+        Ok(res.members.unwrap_or_default())
+    }
+
+    /// 设置群成员角色或群昵称（/group/set_group_member_info）
+    pub async fn set_group_member_info(
+        &self,
+        group_id: &str,
+        user_id: &str,
+        role_level: Option<i32>,
+        nickname: Option<&str>,
+    ) -> Result<()> {
+        let mut member = serde_json::Map::new();
+        member.insert("groupID".into(), serde_json::json!(group_id));
+        member.insert("userID".into(), serde_json::json!(user_id));
+        if let Some(r) = role_level {
+            member.insert("roleLevel".into(), serde_json::json!(r));
+        }
+        if let Some(n) = nickname {
+            member.insert("nickname".into(), serde_json::json!(n));
+        }
+        let body = serde_json::json!({
+            "members": [serde_json::Value::Object(member)],
+        });
+        self.post_empty("/group/set_group_member_info", &body).await
+    }
+
+    /// 禁言/取消禁言群成员（muted_seconds == 0 时取消禁言）
+    pub async fn mute_group_member(
+        &self,
+        group_id: &str,
+        user_id: &str,
+        muted_seconds: u32,
+    ) -> Result<()> {
+        if muted_seconds == 0 {
+            let body = serde_json::json!({
+                "groupID": group_id,
+                "userID": user_id,
+            });
+            self.post_empty("/group/cancel_mute_group_member", &body)
+                .await
+        } else {
+            let body = serde_json::json!({
+                "groupID": group_id,
+                "userID": user_id,
+                "mutedSeconds": muted_seconds,
+            });
+            self.post_empty("/group/mute_group_member", &body).await
+        }
+    }
+
+    /// 全员禁言/取消全员禁言
+    pub async fn mute_group(&self, group_id: &str, mute: bool) -> Result<()> {
+        let body = serde_json::json!({ "groupID": group_id });
+        let path = if mute {
+            "/group/mute_group"
+        } else {
+            "/group/cancel_mute_group"
+        };
+        self.post_empty(path, &body).await
+    }
+
+    /// 获取收到的进群申请列表（/group/get_recv_group_applicationList）
+    pub async fn get_recv_group_application_list(
+        &self,
+        from_user_id: &str,
+    ) -> Result<Vec<GroupRequestInfo>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            group_requests: Option<Vec<GroupRequestInfo>>,
+        }
+
+        let body = serde_json::json!({
+            "fromUserID": from_user_id,
+            "pagination": { "pageNumber": 1, "showNumber": 100 },
+        });
+        let res: Resp = self
+            .post("/group/get_recv_group_applicationList", &body)
+            .await?;
+        Ok(res.group_requests.unwrap_or_default())
+    }
+
+    /// 获取自己发出的进群申请列表（/group/get_user_req_group_applicationList）
+    pub async fn get_self_group_application_list(
+        &self,
+        user_id: &str,
+    ) -> Result<Vec<GroupRequestInfo>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            group_requests: Option<Vec<GroupRequestInfo>>,
+        }
+
+        let body = serde_json::json!({
+            "userID": user_id,
+            "pagination": { "pageNumber": 1, "showNumber": 100 },
+        });
+        let res: Resp = self
+            .post("/group/get_user_req_group_applicationList", &body)
+            .await?;
+        Ok(res.group_requests.unwrap_or_default())
+    }
+
+    /// 处理进群申请（/group/group_application_response，handle_result: 1=同意, -1=拒绝）
+    pub async fn respond_group_application(
+        &self,
+        group_id: &str,
+        from_user_id: &str,
+        handled_msg: &str,
+        handle_result: i32,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "fromUserID": from_user_id,
+            "handledMsg": handled_msg,
+            "handleResult": handle_result,
+        });
+        self.post_empty("/group/group_application_response", &body)
+            .await
     }
 }
