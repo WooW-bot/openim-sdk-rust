@@ -64,6 +64,25 @@ pub struct StoredBlack {
     pub create_time: i64,
 }
 
+/// 本地缓存的群成员结构
+#[derive(Debug, Clone)]
+pub struct StoredGroupMember {
+    pub group_id: String,
+    pub user_id: String,
+    pub role_level: i32,
+    pub join_time: i64,
+    pub nickname: String,
+    pub face_url: String,
+    pub mute_end_time: i64,
+}
+
+/// 本地增量同步版本号记录
+#[derive(Debug, Clone, Default)]
+pub struct VersionSyncRecord {
+    pub version_id: String,
+    pub version: u64,
+}
+
 impl LocalDb {
     /// 打开数据库并初始化表结构
     pub fn open(path: &str) -> Result<Self> {
@@ -116,6 +135,23 @@ impl LocalDb {
                 nickname TEXT NOT NULL,
                 face_url TEXT NOT NULL,
                 create_time INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS local_group_members (
+                group_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role_level INTEGER NOT NULL DEFAULT 20,
+                join_time INTEGER NOT NULL DEFAULT 0,
+                nickname TEXT NOT NULL,
+                face_url TEXT NOT NULL,
+                mute_end_time INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (group_id, user_id)
+            );
+            CREATE TABLE IF NOT EXISTS local_version_sync (
+                table_name TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                version_id TEXT NOT NULL DEFAULT '',
+                version INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (table_name, entity_id)
             );
             ",
         )?;
@@ -621,6 +657,193 @@ impl LocalDb {
         }
         Ok(list)
     }
+
+    /// 增量插入或更新本地好友缓存
+    pub fn upsert_friends(&self, friends: &[StoredFriend]) -> Result<()> {
+        if friends.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_friends (user_id, nickname, face_url, remark)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(user_id) DO UPDATE SET
+                   nickname = excluded.nickname,
+                   face_url = excluded.face_url,
+                   remark = excluded.remark",
+            )?;
+            for f in friends {
+                stmt.execute(params![f.user_id, f.nickname, f.face_url, f.remark])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 增量删除本地好友缓存
+    pub fn delete_friends(&self, user_ids: &[String]) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare("DELETE FROM local_friends WHERE user_id = ?1")?;
+            for uid in user_ids {
+                stmt.execute(params![uid])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 增量插入或更新本地群组缓存
+    pub fn upsert_groups(&self, groups: &[StoredGroup]) -> Result<()> {
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_groups (group_id, group_name, face_url, member_count)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(group_id) DO UPDATE SET
+                   group_name = excluded.group_name,
+                   face_url = excluded.face_url,
+                   member_count = excluded.member_count",
+            )?;
+            for g in groups {
+                stmt.execute(params![
+                    g.group_id,
+                    g.group_name,
+                    g.face_url,
+                    g.member_count as i64
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 增量删除本地群组缓存
+    pub fn delete_groups(&self, group_ids: &[String]) -> Result<()> {
+        if group_ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare("DELETE FROM local_groups WHERE group_id = ?1")?;
+            for gid in group_ids {
+                stmt.execute(params![gid])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 全量替换指定群组的本地群成员缓存
+    pub fn replace_group_members(
+        &self,
+        group_id: &str,
+        members: &[StoredGroupMember],
+    ) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM local_group_members WHERE group_id = ?1",
+            params![group_id],
+        )?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_group_members
+                 (group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for m in members {
+                stmt.execute(params![
+                    m.group_id,
+                    m.user_id,
+                    m.role_level,
+                    m.join_time,
+                    m.nickname,
+                    m.face_url,
+                    m.mute_end_time
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的群成员列表
+    pub fn list_group_members(&self, group_id: &str) -> Result<Vec<StoredGroupMember>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
+             FROM local_group_members
+             WHERE group_id = ?1
+             ORDER BY role_level DESC, join_time ASC",
+        )?;
+        let rows = stmt.query_map(params![group_id], |row| {
+            Ok(StoredGroupMember {
+                group_id: row.get(0)?,
+                user_id: row.get(1)?,
+                role_level: row.get(2)?,
+                join_time: row.get(3)?,
+                nickname: row.get(4)?,
+                face_url: row.get(5)?,
+                mute_end_time: row.get(6)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 读取指定表与实体的增量同步版本号
+    pub fn get_version_sync(&self, table_name: &str, entity_id: &str) -> Result<VersionSyncRecord> {
+        let conn = self.conn.lock().unwrap();
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT version_id, version FROM local_version_sync WHERE table_name = ?1 AND entity_id = ?2",
+                params![table_name, entity_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        Ok(match row {
+            Some((version_id, version)) => VersionSyncRecord {
+                version_id,
+                version: version.max(0) as u64,
+            },
+            None => VersionSyncRecord::default(),
+        })
+    }
+
+    /// 保存增量同步版本号
+    pub fn upsert_version_sync(
+        &self,
+        table_name: &str,
+        entity_id: &str,
+        version_id: &str,
+        version: u64,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_version_sync (table_name, entity_id, version_id, version)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(table_name, entity_id) DO UPDATE SET
+               version_id = excluded.version_id,
+               version = excluded.version",
+            params![table_name, entity_id, version_id, version as i64],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -800,5 +1023,67 @@ mod tests {
         let blacks = db.list_blacks().unwrap();
         assert_eq!(blacks.len(), 1);
         assert_eq!(blacks[0].user_id, "u9");
+    }
+
+    #[test]
+    fn incremental_sync_and_group_members() {
+        let db = LocalDb::open(":memory:").unwrap();
+
+        let ver = db.get_version_sync("friends", "u1").unwrap();
+        assert_eq!(ver.version, 0);
+        assert!(ver.version_id.is_empty());
+
+        db.upsert_version_sync("friends", "u1", "v_abc", 10).unwrap();
+        let ver2 = db.get_version_sync("friends", "u1").unwrap();
+        assert_eq!(ver2.version_id, "v_abc");
+        assert_eq!(ver2.version, 10);
+
+        db.upsert_friends(&[
+            StoredFriend {
+                user_id: "f1".into(),
+                nickname: "A".into(),
+                face_url: "".into(),
+                remark: "".into(),
+            },
+            StoredFriend {
+                user_id: "f2".into(),
+                nickname: "B".into(),
+                face_url: "".into(),
+                remark: "".into(),
+            },
+        ])
+        .unwrap();
+        db.delete_friends(&["f1".into()]).unwrap();
+        let friends = db.list_friends().unwrap();
+        assert_eq!(friends.len(), 1);
+        assert_eq!(friends[0].user_id, "f2");
+
+        db.replace_group_members(
+            "g1",
+            &[
+                StoredGroupMember {
+                    group_id: "g1".into(),
+                    user_id: "u1".into(),
+                    role_level: 100,
+                    join_time: 10,
+                    nickname: "Owner".into(),
+                    face_url: "".into(),
+                    mute_end_time: 0,
+                },
+                StoredGroupMember {
+                    group_id: "g1".into(),
+                    user_id: "u2".into(),
+                    role_level: 20,
+                    join_time: 20,
+                    nickname: "Member".into(),
+                    face_url: "".into(),
+                    mute_end_time: 0,
+                },
+            ],
+        )
+        .unwrap();
+        let members = db.list_group_members("g1").unwrap();
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].user_id, "u1");
     }
 }

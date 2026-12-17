@@ -991,4 +991,71 @@ impl OpenimHttpClient {
         self.post_empty("/group/group_application_response", &body)
             .await
     }
+
+    /// 增量同步好友列表（/friend/get_incremental_friends）
+    pub async fn get_incremental_friends(
+        &self,
+        user_id: &str,
+        version_id: &str,
+        version: u64,
+    ) -> Result<IncrementalFriendsResp> {
+        let body = serde_json::json!({
+            "userID": user_id,
+            "versionID": version_id,
+            "version": version,
+        });
+        self.post("/friend/get_incremental_friends", &body).await
+    }
+
+    /// 增量同步已加入群组（/group/get_incremental_join_groups）
+    pub async fn get_incremental_join_groups(
+        &self,
+        user_id: &str,
+        version_id: &str,
+        version: u64,
+    ) -> Result<IncrementalGroupsResp> {
+        let body = serde_json::json!({
+            "userID": user_id,
+            "versionID": version_id,
+            "version": version,
+        });
+        self.post("/group/get_incremental_join_groups", &body)
+            .await
+    }
+}
+
+/// 好友增量同步响应
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncrementalFriendsResp {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(rename = "versionID", default)]
+    pub version_id: String,
+    #[serde(default)]
+    pub full: bool,
+    #[serde(default)]
+    pub delete: Vec<String>,
+    #[serde(default)]
+    pub insert: Vec<FriendProfile>,
+    #[serde(default)]
+    pub update: Vec<FriendProfile>,
+}
+
+/// 群组增量同步响应
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncrementalGroupsResp {
+    #[serde(default)]
+    pub version: u64,
+    #[serde(rename = "versionID", default)]
+    pub version_id: String,
+    #[serde(default)]
+    pub full: bool,
+    #[serde(default)]
+    pub delete: Vec<String>,
+    #[serde(default)]
+    pub insert: Vec<GroupProfile>,
+    #[serde(default)]
+    pub update: Vec<GroupProfile>,
 }

@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::message::{
-    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem, PictureBaseInfo,
-    PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem, content_type,
+    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
+    PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem,
+    content_type,
 };
 use anyhow::Result;
 use base64::Engine as _;
@@ -68,6 +69,13 @@ pub enum SdkEvent {
     GroupChanged { content_type: i32, detail: String },
     Notification { content_type: i32, detail: String },
     UserOnlineStatusChanged { user_id: String, platform_ids: Vec<i32> },
+    StreamMsg {
+        conversation_id: String,
+        client_msg_id: String,
+        start_index: i64,
+        packets: Vec<String>,
+        end: bool,
+    },
 }
 
 /// 通用 WebSocket 请求信封（JSON 模式）
@@ -527,6 +535,31 @@ impl WsClient {
             .await
     }
 
+    /// 发送高级富文本消息（content_type = 117）
+    pub async fn send_advanced_text_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        elem: &AdvancedTextElem,
+    ) -> Result<UserSendMsgResp> {
+        self.send_msg_data(session_type, target_id, content_type::ADVANCED_TEXT, elem)
+            .await
+    }
+
+    /// 发送 Markdown 消息（content_type = 118）
+    pub async fn send_markdown_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        content: &str,
+    ) -> Result<UserSendMsgResp> {
+        let elem = TextElem {
+            content: content.to_string(),
+        };
+        self.send_msg_data(session_type, target_id, content_type::MARKDOWN_TEXT, &elem)
+            .await
+    }
+
     /// 分页查询历史消息：本地不足 count 条时自动向服务端补拉更早消息并写入本地库
     pub async fn get_history_messages_with_pull(
         &self,
@@ -880,23 +913,67 @@ fn handle_revoke_notification(
     }
 }
 
-/// 同步好友与黑名单到本地 SQLite
+/// 同步好友与黑名单到本地 SQLite（优先走版本号增量同步，full 时自动全量覆盖）
 pub async fn sync_friends_and_blacks(
     http: &OpenimHttpClient,
     db: &LocalDb,
     user_id: &str,
 ) -> Result<()> {
-    let friends = http.get_friend_list(user_id).await?;
-    let stored_friends: Vec<StoredFriend> = friends
-        .into_iter()
-        .map(|f| StoredFriend {
-            user_id: f.friend_user.user_id,
-            nickname: f.friend_user.nickname,
-            face_url: f.friend_user.face_url,
-            remark: f.remark,
-        })
-        .collect();
-    db.replace_friends(&stored_friends)?;
+    let ver = db.get_version_sync("friends", user_id)?;
+    let inc = http
+        .get_incremental_friends(user_id, &ver.version_id, ver.version)
+        .await;
+    match inc {
+        Ok(resp) if !resp.full => {
+            if !resp.delete.is_empty() {
+                db.delete_friends(&resp.delete)?;
+            }
+            let upserts: Vec<StoredFriend> = resp
+                .insert
+                .into_iter()
+                .chain(resp.update.into_iter())
+                .map(|f| StoredFriend {
+                    user_id: f.friend_user.user_id,
+                    nickname: f.friend_user.nickname,
+                    face_url: f.friend_user.face_url,
+                    remark: f.remark,
+                })
+                .collect();
+            db.upsert_friends(&upserts)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("friends", user_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Ok(resp) => {
+            let friends = http.get_friend_list(user_id).await?;
+            let stored_friends: Vec<StoredFriend> = friends
+                .into_iter()
+                .map(|f| StoredFriend {
+                    user_id: f.friend_user.user_id,
+                    nickname: f.friend_user.nickname,
+                    face_url: f.friend_user.face_url,
+                    remark: f.remark,
+                })
+                .collect();
+            db.replace_friends(&stored_friends)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("friends", user_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Err(_) => {
+            let friends = http.get_friend_list(user_id).await?;
+            let stored_friends: Vec<StoredFriend> = friends
+                .into_iter()
+                .map(|f| StoredFriend {
+                    user_id: f.friend_user.user_id,
+                    nickname: f.friend_user.nickname,
+                    face_url: f.friend_user.face_url,
+                    remark: f.remark,
+                })
+                .collect();
+            db.replace_friends(&stored_friends)?;
+        }
+    }
 
     let blacks = http.get_black_list(user_id).await?;
     let stored_blacks: Vec<StoredBlack> = blacks
@@ -912,23 +989,67 @@ pub async fn sync_friends_and_blacks(
     Ok(())
 }
 
-/// 同步已加入群组到本地 SQLite
+/// 同步已加入群组到本地 SQLite（优先走版本号增量同步）
 pub async fn sync_groups_cache(
     http: &OpenimHttpClient,
     db: &LocalDb,
     user_id: &str,
 ) -> Result<()> {
-    let groups = http.get_joined_group_list(user_id).await?;
-    let stored_groups: Vec<StoredGroup> = groups
-        .into_iter()
-        .map(|g| StoredGroup {
-            group_id: g.group_id,
-            group_name: g.group_name,
-            face_url: g.face_url,
-            member_count: g.member_count,
-        })
-        .collect();
-    db.replace_groups(&stored_groups)?;
+    let ver = db.get_version_sync("groups", user_id)?;
+    let inc = http
+        .get_incremental_join_groups(user_id, &ver.version_id, ver.version)
+        .await;
+    match inc {
+        Ok(resp) if !resp.full => {
+            if !resp.delete.is_empty() {
+                db.delete_groups(&resp.delete)?;
+            }
+            let upserts: Vec<StoredGroup> = resp
+                .insert
+                .into_iter()
+                .chain(resp.update.into_iter())
+                .map(|g| StoredGroup {
+                    group_id: g.group_id,
+                    group_name: g.group_name,
+                    face_url: g.face_url,
+                    member_count: g.member_count,
+                })
+                .collect();
+            db.upsert_groups(&upserts)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("groups", user_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Ok(resp) => {
+            let groups = http.get_joined_group_list(user_id).await?;
+            let stored_groups: Vec<StoredGroup> = groups
+                .into_iter()
+                .map(|g| StoredGroup {
+                    group_id: g.group_id,
+                    group_name: g.group_name,
+                    face_url: g.face_url,
+                    member_count: g.member_count,
+                })
+                .collect();
+            db.replace_groups(&stored_groups)?;
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("groups", user_id, &resp.version_id, resp.version)?;
+            }
+        }
+        Err(_) => {
+            let groups = http.get_joined_group_list(user_id).await?;
+            let stored_groups: Vec<StoredGroup> = groups
+                .into_iter()
+                .map(|g| StoredGroup {
+                    group_id: g.group_id,
+                    group_name: g.group_name,
+                    face_url: g.face_url,
+                    member_count: g.member_count,
+                })
+                .collect();
+            db.replace_groups(&stored_groups)?;
+        }
+    }
     Ok(())
 }
 
@@ -1014,8 +1135,144 @@ fn handle_notification_msg(
         return;
     }
 
+    if ct == content_type::STREAM_MSG_NOTIFICATION {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct StreamTips {
+            #[serde(rename = "conversationID", default)]
+            conversation_id: String,
+            #[serde(rename = "clientMsgID", default)]
+            client_msg_id: String,
+            #[serde(default)]
+            start_index: i64,
+            #[serde(default)]
+            packets: Vec<String>,
+            #[serde(default)]
+            end: bool,
+        }
+        if let Ok(tips) = serde_json::from_str::<StreamTips>(&detail) {
+            let _ = event_tx.send(SdkEvent::StreamMsg {
+                conversation_id: tips.conversation_id,
+                client_msg_id: tips.client_msg_id,
+                start_index: tips.start_index,
+                packets: tips.packets,
+                end: tips.end,
+            });
+        }
+        return;
+    }
+
     let _ = event_tx.send(SdkEvent::Notification {
         content_type: ct,
         detail,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_dispatch_handles_revoke_clear_friend_group_stream() {
+        let db = Arc::new(LocalDb::open(":memory:").unwrap());
+        let (tx, mut rx) = broadcast::channel::<SdkEvent>(16);
+
+        // 1. 准备一条本地消息并触发 2101 撤回通知
+        db.save_messages(
+            "si_u1_u2",
+            &[MsgData {
+                send_id: "u1".into(),
+                seq: 10,
+                content_type: 101,
+                content: br#"{"content":"hi"}"#.to_vec(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+        let revoke_msg = MsgData {
+            content_type: content_type::REVOKE_NOTIFICATION,
+            content: br#"{"detail":"{\"conversationID\":\"si_u1_u2\",\"seq\":10,\"revokerUserID\":\"u1\"}"}"#.to_vec(),
+            ..Default::default()
+        };
+        handle_notification_msg(&db, &revoke_msg, &tx, "u1", None);
+        assert_eq!(
+            db.get_message_by_seq("si_u1_u2", 10)
+                .unwrap()
+                .unwrap()
+                .content_type,
+            2101
+        );
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::MsgRevoked { seq: 10, .. }
+        ));
+
+        // 2. 触发 1703 清空会话通知
+        let clear_msg = MsgData {
+            content_type: content_type::CLEAR_CONVERSATION,
+            content: br#"{"detail":"{\"conversationID\":\"si_u1_u2\"}"}"#.to_vec(),
+            ..Default::default()
+        };
+        handle_notification_msg(&db, &clear_msg, &tx, "u1", None);
+        assert!(db.list_messages("si_u1_u2", 10).unwrap().is_empty());
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::Notification {
+                content_type: 1703,
+                ..
+            }
+        ));
+
+        // 3. 触发 1204 好友变更与 1501 群变更
+        let friend_msg = MsgData {
+            content_type: content_type::FRIEND_ADDED,
+            content: br#"{"detail":"{\"fromUserID\":\"u2\"}"}"#.to_vec(),
+            ..Default::default()
+        };
+        handle_notification_msg(&db, &friend_msg, &tx, "u1", None);
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::FriendChanged {
+                content_type: 1204,
+                ..
+            }
+        ));
+
+        let group_msg = MsgData {
+            content_type: content_type::GROUP_CREATED,
+            content: br#"{"detail":"{\"groupID\":\"g1\"}"}"#.to_vec(),
+            ..Default::default()
+        };
+        handle_notification_msg(&db, &group_msg, &tx, "u1", None);
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::GroupChanged {
+                content_type: 1501,
+                ..
+            }
+        ));
+
+        // 4. 触发 2500 流式消息推送
+        let stream_msg = MsgData {
+            content_type: content_type::STREAM_MSG_NOTIFICATION,
+            content: br#"{"detail":"{\"conversationID\":\"si_u1_u2\",\"clientMsgID\":\"cm1\",\"startIndex\":0,\"packets\":[\"hello \",\"world\"],\"end\":true}"}"#.to_vec(),
+            ..Default::default()
+        };
+        handle_notification_msg(&db, &stream_msg, &tx, "u1", None);
+        match rx.try_recv().unwrap() {
+            SdkEvent::StreamMsg {
+                conversation_id,
+                client_msg_id,
+                packets,
+                end,
+                ..
+            } => {
+                assert_eq!(conversation_id, "si_u1_u2");
+                assert_eq!(client_msg_id, "cm1");
+                assert_eq!(packets, vec!["hello ", "world"]);
+                assert!(end);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
 }

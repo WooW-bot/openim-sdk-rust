@@ -17,6 +17,7 @@ pub mod content_type {
     pub const FACE: i32 = 115;
     pub const ADVANCED_TEXT: i32 = 117;
     pub const MARKDOWN_TEXT: i32 = 118;
+    pub const STREAM: i32 = 143;
 
     // 好友通知 (1201-1210)
     pub const FRIEND_APPLICATION_APPROVED: i32 = 1201;
@@ -61,6 +62,7 @@ pub mod content_type {
     pub const REVOKE_NOTIFICATION: i32 = 2101;
     pub const DELETE_MSGS_NOTIFICATION: i32 = 2102;
     pub const HAS_READ_RECEIPT: i32 = 2200;
+    pub const STREAM_MSG_NOTIFICATION: i32 = 2500;
 }
 
 /// 文本消息（101）
@@ -322,6 +324,46 @@ pub struct MergeElem {
     pub multi_message: Vec<QuotedMsg>,
 }
 
+/// 富文本实体（117）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageEntity {
+    #[serde(rename = "type", default)]
+    pub entity_type: String,
+    #[serde(default)]
+    pub offset: i32,
+    #[serde(default)]
+    pub length: i32,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub ex: String,
+}
+
+/// 高级文本消息（117）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AdvancedTextElem {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub message_entity_list: Vec<MessageEntity>,
+}
+
+/// 流式消息（143）
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamElem {
+    #[serde(default)]
+    pub r#type: String,
+    #[serde(default)]
+    pub content: String,
+    #[serde(default)]
+    pub packets: Vec<String>,
+    #[serde(default)]
+    pub end: bool,
+}
+
 /// 解析后的强类型消息内容
 #[derive(Debug, Clone, PartialEq)]
 pub enum MessageContent {
@@ -338,6 +380,9 @@ pub enum MessageContent {
     Typing(TypingElem),
     Quote(QuoteElem),
     Face(FaceElem),
+    AdvancedText(AdvancedTextElem),
+    MarkdownText(TextElem),
+    Stream(StreamElem),
     Unknown { content_type: i32, raw: String },
 }
 
@@ -418,6 +463,24 @@ pub fn parse_message_content(ct: i32, raw: &str) -> MessageContent {
             }),
         content_type::FACE => serde_json::from_str::<FaceElem>(raw)
             .map(MessageContent::Face)
+            .unwrap_or_else(|_| MessageContent::Unknown {
+                content_type: ct,
+                raw: raw.to_string(),
+            }),
+        content_type::ADVANCED_TEXT => serde_json::from_str::<AdvancedTextElem>(raw)
+            .map(MessageContent::AdvancedText)
+            .unwrap_or_else(|_| MessageContent::Unknown {
+                content_type: ct,
+                raw: raw.to_string(),
+            }),
+        content_type::MARKDOWN_TEXT => serde_json::from_str::<TextElem>(raw)
+            .map(MessageContent::MarkdownText)
+            .unwrap_or_else(|_| MessageContent::Unknown {
+                content_type: ct,
+                raw: raw.to_string(),
+            }),
+        content_type::STREAM => serde_json::from_str::<StreamElem>(raw)
+            .map(MessageContent::Stream)
             .unwrap_or_else(|_| MessageContent::Unknown {
                 content_type: ct,
                 raw: raw.to_string(),

@@ -10,8 +10,8 @@ use openim_core::http::{
     UserProfile,
 };
 use openim_core::message::{
-    AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem, QuoteElem, SoundElem,
-    VideoElem, build_quoted_msg,
+    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
+    QuoteElem, SoundElem, VideoElem, build_quoted_msg,
 };
 use openim_core::ws::{
     LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
@@ -260,6 +260,13 @@ pub enum FfiEvent {
     GroupChanged { content_type: i32, detail: String },
     Notification { content_type: i32, detail: String },
     UserOnlineStatusChanged { user_id: String, platform_ids: Vec<i32> },
+    StreamMsg {
+        conversation_id: String,
+        client_msg_id: String,
+        start_index: i64,
+        packets: Vec<String>,
+        end: bool,
+    },
 }
 
 /// 初始化全局 tokio 运行时（FRB 会自动在后台调用）
@@ -416,6 +423,19 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
             } => FfiEvent::UserOnlineStatusChanged {
                 user_id,
                 platform_ids,
+            },
+            SdkEvent::StreamMsg {
+                conversation_id,
+                client_msg_id,
+                start_index,
+                packets,
+                end,
+            } => FfiEvent::StreamMsg {
+                conversation_id,
+                client_msg_id,
+                start_index,
+                packets,
+                end,
             },
         };
         if sink.add(ffi_ev).is_err() {
@@ -1509,4 +1529,60 @@ pub async fn unsubscribe_users_status(user_ids: Vec<String>) -> Result<()> {
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
     client.unsubscribe_users_status(user_ids).await
+}
+
+/// 71. 发送高级富文本消息（content_type = 117）
+pub async fn send_advanced_text(
+    conversation_type: i32,
+    target_id: String,
+    text: String,
+) -> Result<String> {
+    let elem = AdvancedTextElem {
+        text,
+        message_entity_list: Vec::new(),
+    };
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_advanced_text_message(conversation_type, &target_id, &elem)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 72. 发送 Markdown 消息（content_type = 118）
+pub async fn send_markdown(
+    conversation_type: i32,
+    target_id: String,
+    content: String,
+) -> Result<String> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_markdown_message(conversation_type, &target_id, &content)
+        .await?;
+    Ok(resp.server_msg_id)
+}
+
+/// 73. 从本地缓存读取群成员列表（离线可用）
+pub async fn get_local_group_member_list(group_id: String) -> Result<Vec<FfiGroupMember>> {
+    let db = get_db().await?;
+    let list = db.list_group_members(&group_id)?;
+    Ok(list
+        .into_iter()
+        .map(|m| FfiGroupMember {
+            group_id: m.group_id,
+            user_id: m.user_id,
+            role_level: m.role_level,
+            join_time: m.join_time,
+            nickname: m.nickname,
+            face_url: m.face_url,
+            mute_end_time: m.mute_end_time,
+        })
+        .collect())
 }
