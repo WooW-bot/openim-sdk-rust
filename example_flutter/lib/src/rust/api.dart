@@ -62,6 +62,26 @@ Future<String> sendGroupText({required String groupId, required String text}) =>
 Future<List<FfiGroup>> getJoinedGroups() =>
     RustLib.instance.api.crateApiGetJoinedGroups();
 
+/// 10. 撤回指定消息
+Future<void> revokeMessage({
+  required String conversationId,
+  required PlatformInt64 seq,
+}) => RustLib.instance.api.crateApiRevokeMessage(
+  conversationId: conversationId,
+  seq: seq,
+);
+
+/// 11. 上传本地图片并发送图片消息（支持单聊 1 和群聊 3）
+Future<String> sendPicture({
+  required int conversationType,
+  required String targetId,
+  required String filePath,
+}) => RustLib.instance.api.crateApiSendPicture(
+  conversationType: conversationType,
+  targetId: targetId,
+  filePath: filePath,
+);
+
 class FfiConversation {
   final String conversationId;
   final int conversationType;
@@ -69,6 +89,7 @@ class FfiConversation {
   final String peerNickname;
   final String peerFaceUrl;
   final String latestMsg;
+  final int latestMsgContentType;
   final PlatformInt64 latestMsgSendTime;
   final PlatformInt64 unreadCount;
 
@@ -79,6 +100,7 @@ class FfiConversation {
     required this.peerNickname,
     required this.peerFaceUrl,
     required this.latestMsg,
+    required this.latestMsgContentType,
     required this.latestMsgSendTime,
     required this.unreadCount,
   });
@@ -91,6 +113,7 @@ class FfiConversation {
       peerNickname.hashCode ^
       peerFaceUrl.hashCode ^
       latestMsg.hashCode ^
+      latestMsgContentType.hashCode ^
       latestMsgSendTime.hashCode ^
       unreadCount.hashCode;
 
@@ -105,6 +128,7 @@ class FfiConversation {
           peerNickname == other.peerNickname &&
           peerFaceUrl == other.peerFaceUrl &&
           latestMsg == other.latestMsg &&
+          latestMsgContentType == other.latestMsgContentType &&
           latestMsgSendTime == other.latestMsgSendTime &&
           unreadCount == other.unreadCount;
 }
@@ -118,6 +142,10 @@ sealed class FfiEvent with _$FfiEvent {
       FfiEvent_Disconnected;
   const factory FfiEvent.newMessage({required FfiMessage msg}) =
       FfiEvent_NewMessage;
+  const factory FfiEvent.msgRevoked({
+    required String conversationId,
+    required PlatformInt64 seq,
+  }) = FfiEvent_MsgRevoked;
 }
 
 class FfiFriend {

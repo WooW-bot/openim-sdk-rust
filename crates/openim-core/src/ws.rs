@@ -47,6 +47,7 @@ pub enum SdkEvent {
     Connected,
     Disconnected(String),
     NewMessage(StoredMessage),
+    MsgRevoked { conversation_id: String, seq: i64 },
 }
 
 /// 通用 WebSocket 请求信封（JSON 模式）
@@ -320,6 +321,58 @@ impl WsClient {
         Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
     }
 
+    /// 发送图片消息（content_type = 102，支持单聊和群聊）
+    pub async fn send_picture_message(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        url: &str,
+        size: i64,
+        mime: &str,
+    ) -> Result<UserSendMsgResp> {
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let client_msg_id = format!("rust_{now_ms}");
+
+        let pic_info = serde_json::json!({
+            "url": url,
+            "size": size,
+            "width": 0,
+            "height": 0,
+            "type": mime,
+        });
+        let content_json = serde_json::json!({
+            "sourcePicture": pic_info,
+            "bigPicture": pic_info,
+            "snapshotPicture": pic_info,
+        });
+
+        let msg = MsgData {
+            send_id: self.user_id.clone(),
+            recv_id: if session_type == 1 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
+            group_id: if session_type == 3 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
+            client_msg_id,
+            sender_platform_id: self.platform as i32,
+            session_type,
+            msg_from: 100,
+            content_type: 102, // 102 = Picture
+            content: serde_json::to_vec(&content_json)?,
+            send_time: now_ms,
+            create_time: now_ms,
+            ..Default::default()
+        };
+
+        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
+        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
+    }
+
     /// 查询当前用户在服务端所有会话的最新 seq（WSGetNewestSeq = 1001）
     pub async fn get_newest_seq(&self) -> Result<GetMaxSeqResp> {
         let req = GetMaxSeqReq {
@@ -381,6 +434,11 @@ impl WsClient {
                     self.db.upsert_conv_seq(conv_id, max_seq)?;
                 }
                 update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
+                for m in &pull.msgs {
+                    if m.content_type == 2101 {
+                        handle_revoke_notification(&self.db, m, None);
+                    }
+                }
             }
             total += pull.msgs.len();
         }
@@ -483,6 +541,9 @@ fn handle_binary_msg(
                         update_conv_from_msgs(db, self_user_id, conv_id, &pull.msgs);
                     }
                     for m in &pull.msgs {
+                        if m.content_type == 2101 {
+                            handle_revoke_notification(db, m, Some(event_tx));
+                        }
                         let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
                             conversation_id: conv_id.clone(),
                             seq: m.seq,
@@ -538,10 +599,43 @@ fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: 
         conversation_type: last.session_type,
         peer_id,
         latest_msg: String::from_utf8_lossy(&last.content).into_owned(),
+        latest_msg_content_type: last.content_type,
         latest_msg_send_time: last.send_time,
         unread_count: 0,
     };
     if let Err(e) = db.upsert_conversation(&conv, unread_delta) {
         eprintln!("upsert conversation failed: {e}");
+    }
+}
+
+fn handle_revoke_notification(
+    db: &LocalDb,
+    m: &MsgData,
+    event_tx: Option<&broadcast::Sender<SdkEvent>>,
+) {
+    #[derive(Deserialize)]
+    struct NotifyWrapper {
+        detail: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RevokeTips {
+        #[serde(rename = "conversationID")]
+        conversation_id: String,
+        seq: i64,
+        #[serde(rename = "revokerUserID", default)]
+        revoker_user_id: String,
+    }
+
+    if let Ok(wrapper) = serde_json::from_slice::<NotifyWrapper>(&m.content) {
+        if let Ok(tips) = serde_json::from_str::<RevokeTips>(&wrapper.detail) {
+            let _ = db.mark_message_revoked(&tips.conversation_id, tips.seq, &tips.revoker_user_id);
+            if let Some(tx) = event_tx {
+                let _ = tx.send(SdkEvent::MsgRevoked {
+                    conversation_id: tips.conversation_id,
+                    seq: tips.seq,
+                });
+            }
+        }
     }
 }

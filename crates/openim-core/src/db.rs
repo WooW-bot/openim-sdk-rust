@@ -28,6 +28,7 @@ pub struct StoredConversation {
     pub conversation_type: i32, // 1 = 单聊, 3 = 群聊
     pub peer_id: String,        // 对方 userID 或群 ID（方便点击进入聊天时直接拿到接收方）
     pub latest_msg: String,
+    pub latest_msg_content_type: i32,
     pub latest_msg_send_time: i64,
     pub unread_count: i64,
 }
@@ -59,11 +60,16 @@ impl LocalDb {
                 conversation_type INTEGER NOT NULL,
                 peer_id TEXT NOT NULL,
                 latest_msg TEXT NOT NULL,
+                latest_msg_content_type INTEGER NOT NULL DEFAULT 0,
                 latest_msg_send_time INTEGER NOT NULL,
                 unread_count INTEGER NOT NULL DEFAULT 0
             );
             ",
         )?;
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN latest_msg_content_type INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -74,12 +80,15 @@ impl LocalDb {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO local_conversations
-             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_send_time, unread_count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time, unread_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(conversation_id) DO UPDATE SET
                latest_msg = CASE
                  WHEN excluded.latest_msg_send_time >= local_conversations.latest_msg_send_time
                  THEN excluded.latest_msg ELSE local_conversations.latest_msg END,
+               latest_msg_content_type = CASE
+                 WHEN excluded.latest_msg_send_time >= local_conversations.latest_msg_send_time
+                 THEN excluded.latest_msg_content_type ELSE local_conversations.latest_msg_content_type END,
                latest_msg_send_time = MAX(local_conversations.latest_msg_send_time, excluded.latest_msg_send_time),
                unread_count = local_conversations.unread_count + excluded.unread_count",
             params![
@@ -87,6 +96,7 @@ impl LocalDb {
                 conv.conversation_type,
                 conv.peer_id,
                 conv.latest_msg,
+                conv.latest_msg_content_type,
                 conv.latest_msg_send_time,
                 unread_delta,
             ],
@@ -98,7 +108,7 @@ impl LocalDb {
     pub fn list_conversations(&self) -> Result<Vec<StoredConversation>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT conversation_id, conversation_type, peer_id, latest_msg, latest_msg_send_time, unread_count
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time, unread_count
              FROM local_conversations
              ORDER BY latest_msg_send_time DESC",
         )?;
@@ -108,8 +118,9 @@ impl LocalDb {
                 conversation_type: row.get(1)?,
                 peer_id: row.get(2)?,
                 latest_msg: row.get(3)?,
-                latest_msg_send_time: row.get(4)?,
-                unread_count: row.get(5)?,
+                latest_msg_content_type: row.get(4)?,
+                latest_msg_send_time: row.get(5)?,
+                unread_count: row.get(6)?,
             })
         })?;
         let mut list = Vec::new();
@@ -209,5 +220,23 @@ impl LocalDb {
             list.push(item?);
         }
         Ok(list)
+    }
+
+    /// 将本地指定消息标记为已撤回（content_type = 2101）
+    pub fn mark_message_revoked(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+        revoker_id: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let content = serde_json::json!({ "revokerUserID": revoker_id }).to_string();
+        conn.execute(
+            "UPDATE local_messages
+             SET content_type = 2101, content = ?3
+             WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq, content],
+        )?;
+        Ok(())
     }
 }

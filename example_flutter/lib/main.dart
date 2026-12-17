@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'src/rust/api.dart';
 import 'src/rust/frb_generated.dart';
@@ -19,6 +22,61 @@ Widget buildAvatar(String url, String name) {
     );
   }
   return CircleAvatar(child: Text(label));
+}
+
+String formatMsgPreview(int contentType, String rawContent) {
+  Map<String, dynamic>? tryJson() {
+    try {
+      final decoded = jsonDecode(rawContent);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  switch (contentType) {
+    case 101:
+      return (tryJson()?['content'] as String?) ?? rawContent;
+    case 102:
+      return '[图片]';
+    case 103:
+      return '[语音]';
+    case 104:
+      return '[视频]';
+    case 105:
+      return '[文件]';
+    case 106:
+      return (tryJson()?['text'] as String?) ?? '[@消息]';
+    case 111:
+    case 2101:
+      return '[撤回了一条消息]';
+    case 1501:
+      return '[创建了群聊]';
+    case >= 1502 && <= 1520:
+      return '[群通知]';
+    case >= 1201 && <= 1210:
+      return '[好友通知]';
+    default:
+      final map = tryJson();
+      if (map != null) {
+        if (map['content'] is String) return map['content'] as String;
+        if (map.containsKey('detail')) return '[系统通知]';
+      }
+      return rawContent;
+  }
+}
+
+String? extractPictureUrl(String rawContent) {
+  try {
+    final map = jsonDecode(rawContent);
+    if (map is Map<String, dynamic>) {
+      return (map['snapshotPicture']?['url'] ??
+          map['bigPicture']?['url'] ??
+          map['sourcePicture']?['url'])
+      as String?;
+    }
+  } catch (_) {}
+  return null;
 }
 
 /// 1. 会话列表页
@@ -120,7 +178,7 @@ class _ConversationListPageState extends State<ConversationListPage> {
             leading: buildAvatar(c.peerFaceUrl, displayName),
             title: Text(displayName),
             subtitle: Text(
-              c.latestMsg,
+              formatMsgPreview(c.latestMsgContentType, c.latestMsg),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -222,6 +280,9 @@ class _ChatPageState extends State<ChatPage> {
       if (ev is FfiEvent_NewMessage &&
           ev.msg.conversationId == widget.conversationId) {
         if (mounted) setState(() => _msgs.insert(0, ev.msg));
+      } else if (ev is FfiEvent_MsgRevoked &&
+          ev.conversationId == widget.conversationId) {
+        _load();
       }
     });
   }
@@ -246,6 +307,42 @@ class _ChatPageState extends State<ChatPage> {
     await _load();
   }
 
+  Future<void> _revoke(FfiMessage m) async {
+    try {
+      await revokeMessage(conversationId: widget.conversationId, seq: m.seq);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('撤回失败: $e')));
+      }
+    }
+  }
+
+  Future<void> _sendImage() async {
+    const typeGroup = XTypeGroup(
+      label: 'images',
+      extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+    );
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    if (file == null) return;
+    try {
+      await sendPicture(
+        conversationType: widget.conversationType,
+        targetId: widget.peerId,
+        filePath: file.path,
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('发送图片失败: $e')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -258,9 +355,57 @@ class _ChatPageState extends State<ChatPage> {
               itemCount: _msgs.length,
               itemBuilder: (_, i) {
                 final m = _msgs[i];
+                final text = formatMsgPreview(m.contentType, m.content);
+                if (m.contentType >= 1000) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Center(
+                      child: Text(
+                        text,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                final picUrl = m.contentType == 102
+                    ? extractPictureUrl(m.content)
+                    : null;
                 return ListTile(
                   title: Text('${m.sendId} [seq=${m.seq}]'),
-                  subtitle: Text(m.content),
+                  subtitle: picUrl != null && picUrl.isNotEmpty
+                      ? Align(
+                          alignment: Alignment.centerLeft,
+                          child: Image.network(
+                            picUrl,
+                            width: 180,
+                            fit: BoxFit.cover,
+                          ),
+                        )
+                      : Text(text),
+                  onLongPress: () => showDialog(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('撤回消息'),
+                      content: const Text('确定要撤回这条消息吗？'),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('取消'),
+                        ),
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _revoke(m);
+                          },
+                          child: const Text('撤回'),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
@@ -271,6 +416,7 @@ class _ChatPageState extends State<ChatPage> {
               children: [
                 Expanded(child: TextField(controller: _ctrl)),
                 ElevatedButton(onPressed: _send, child: const Text('发送')),
+                IconButton(icon: const Icon(Icons.image), onPressed: _sendImage),
               ],
             ),
           ),
@@ -283,6 +429,7 @@ class _ChatPageState extends State<ChatPage> {
 /// 2.5 群列表页
 class GroupListPage extends StatefulWidget {
   const GroupListPage({super.key});
+
   @override
   State<GroupListPage> createState() => _GroupListPageState();
 }

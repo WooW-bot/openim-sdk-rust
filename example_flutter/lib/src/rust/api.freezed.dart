@@ -55,13 +55,14 @@ extension FfiEventPatterns on FfiEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_NewMessage value)?  newMessage,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_NewMessage value)?  newMessage,TResult Function( FfiEvent_MsgRevoked value)?  msgRevoked,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected(_that);case FfiEvent_Disconnected() when disconnected != null:
 return disconnected(_that);case FfiEvent_NewMessage() when newMessage != null:
-return newMessage(_that);case _:
+return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
+return msgRevoked(_that);case _:
   return orElse();
 
 }
@@ -79,13 +80,14 @@ return newMessage(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_NewMessage value)  newMessage,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_NewMessage value)  newMessage,required TResult Function( FfiEvent_MsgRevoked value)  msgRevoked,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
 return connected(_that);case FfiEvent_Disconnected():
 return disconnected(_that);case FfiEvent_NewMessage():
-return newMessage(_that);}
+return newMessage(_that);case FfiEvent_MsgRevoked():
+return msgRevoked(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -99,13 +101,14 @@ return newMessage(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_NewMessage value)?  newMessage,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_NewMessage value)?  newMessage,TResult? Function( FfiEvent_MsgRevoked value)?  msgRevoked,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected(_that);case FfiEvent_Disconnected() when disconnected != null:
 return disconnected(_that);case FfiEvent_NewMessage() when newMessage != null:
-return newMessage(_that);case _:
+return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
+return msgRevoked(_that);case _:
   return null;
 
 }
@@ -122,12 +125,13 @@ return newMessage(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function( FfiMessage msg)?  newMessage,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function( FfiMessage msg)?  newMessage,TResult Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
 return disconnected(_that.reason);case FfiEvent_NewMessage() when newMessage != null:
-return newMessage(_that.msg);case _:
+return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
+return msgRevoked(_that.conversationId,_that.seq);case _:
   return orElse();
 
 }
@@ -145,12 +149,13 @@ return newMessage(_that.msg);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function( FfiMessage msg)  newMessage,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function( FfiMessage msg)  newMessage,required TResult Function( String conversationId,  PlatformInt64 seq)  msgRevoked,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
 return connected();case FfiEvent_Disconnected():
 return disconnected(_that.reason);case FfiEvent_NewMessage():
-return newMessage(_that.msg);}
+return newMessage(_that.msg);case FfiEvent_MsgRevoked():
+return msgRevoked(_that.conversationId,_that.seq);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -164,12 +169,13 @@ return newMessage(_that.msg);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function( FfiMessage msg)?  newMessage,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function( FfiMessage msg)?  newMessage,TResult? Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
 return disconnected(_that.reason);case FfiEvent_NewMessage() when newMessage != null:
-return newMessage(_that.msg);case _:
+return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
+return msgRevoked(_that.conversationId,_that.seq);case _:
   return null;
 
 }
@@ -335,6 +341,74 @@ class _$FfiEvent_NewMessageCopyWithImpl<$Res>
   return _then(FfiEvent_NewMessage(
 msg: null == msg ? _self.msg : msg // ignore: cast_nullable_to_non_nullable
 as FfiMessage,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class FfiEvent_MsgRevoked extends FfiEvent {
+  const FfiEvent_MsgRevoked({required this.conversationId, required this.seq}): super._();
+  
+
+ final  String conversationId;
+ final  PlatformInt64 seq;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FfiEvent_MsgRevokedCopyWith<FfiEvent_MsgRevoked> get copyWith => _$FfiEvent_MsgRevokedCopyWithImpl<FfiEvent_MsgRevoked>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_MsgRevoked&&(identical(other.conversationId, conversationId) || other.conversationId == conversationId)&&(identical(other.seq, seq) || other.seq == seq));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,conversationId,seq);
+
+@override
+String toString() {
+  return 'FfiEvent.msgRevoked(conversationId: $conversationId, seq: $seq)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FfiEvent_MsgRevokedCopyWith<$Res> implements $FfiEventCopyWith<$Res> {
+  factory $FfiEvent_MsgRevokedCopyWith(FfiEvent_MsgRevoked value, $Res Function(FfiEvent_MsgRevoked) _then) = _$FfiEvent_MsgRevokedCopyWithImpl;
+@useResult
+$Res call({
+ String conversationId, PlatformInt64 seq
+});
+
+
+
+
+}
+/// @nodoc
+class _$FfiEvent_MsgRevokedCopyWithImpl<$Res>
+    implements $FfiEvent_MsgRevokedCopyWith<$Res> {
+  _$FfiEvent_MsgRevokedCopyWithImpl(this._self, this._then);
+
+  final FfiEvent_MsgRevoked _self;
+  final $Res Function(FfiEvent_MsgRevoked) _then;
+
+/// Create a copy of FfiEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? conversationId = null,Object? seq = null,}) {
+  return _then(FfiEvent_MsgRevoked(
+conversationId: null == conversationId ? _self.conversationId : conversationId // ignore: cast_nullable_to_non_nullable
+as String,seq: null == seq ? _self.seq : seq // ignore: cast_nullable_to_non_nullable
+as PlatformInt64,
   ));
 }
 

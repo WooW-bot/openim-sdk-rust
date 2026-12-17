@@ -62,6 +62,7 @@ pub struct FfiConversation {
     pub peer_nickname: String,
     pub peer_face_url: String,
     pub latest_msg: String,
+    pub latest_msg_content_type: i32,
     pub latest_msg_send_time: i64,
     pub unread_count: i64,
 }
@@ -90,6 +91,7 @@ impl From<StoredConversation> for FfiConversation {
             peer_nickname: String::new(),
             peer_face_url: String::new(),
             latest_msg: c.latest_msg,
+            latest_msg_content_type: c.latest_msg_content_type,
             latest_msg_send_time: c.latest_msg_send_time,
             unread_count: c.unread_count,
         }
@@ -101,6 +103,7 @@ pub enum FfiEvent {
     Connected,
     Disconnected { reason: String },
     NewMessage { msg: FfiMessage },
+    MsgRevoked { conversation_id: String, seq: i64 },
 }
 
 /// 初始化全局 tokio 运行时（FRB 会自动在后台调用）
@@ -146,6 +149,13 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
             SdkEvent::Connected => FfiEvent::Connected,
             SdkEvent::Disconnected(reason) => FfiEvent::Disconnected { reason },
             SdkEvent::NewMessage(msg) => FfiEvent::NewMessage { msg: msg.into() },
+            SdkEvent::MsgRevoked {
+                conversation_id,
+                seq,
+            } => FfiEvent::MsgRevoked {
+                conversation_id,
+                seq,
+            },
         };
         if sink.add(ffi_ev).is_err() {
             break; // Flutter 页面关闭订阅时退出
@@ -323,4 +333,88 @@ pub async fn get_joined_groups() -> Result<Vec<FfiGroup>> {
             member_count: g.member_count,
         })
         .collect())
+}
+
+/// 10. 撤回指定消息
+pub async fn revoke_message(conversation_id: String, seq: i64) -> Result<()> {
+    let (http, db, user_id) = {
+        let guard = state().read().await;
+        let http = guard
+            .http
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let db = guard
+            .db
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        (http, db, user_id)
+    };
+
+    http.revoke_msg(&user_id, &conversation_id, seq).await?;
+    db.mark_message_revoked(&conversation_id, seq, &user_id)?;
+    Ok(())
+}
+
+/// 11. 上传本地图片并发送图片消息（支持单聊 1 和群聊 3）
+pub async fn send_picture(
+    conversation_type: i32,
+    target_id: String,
+    file_path: String,
+) -> Result<String> {
+    let (http, user_id) = {
+        let guard = state().read().await;
+        let http = guard
+            .http
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        // 注意：下面要 await，所以先把 client 需要的字段或整个调用安排好；
+        // 这里我们持读锁时不能跨 await 把 guard 带出去，如果 WsClient 没有 Clone，
+        // 可以直接在下面重新获取读锁，或者先完成 upload_file 再拿锁发消息！
+        (http, user_id)
+    };
+
+    let bytes = std::fs::read(&file_path)?;
+    let path_obj = std::path::Path::new(&file_path);
+    let file_name = path_obj
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("image.png");
+    let mime = match path_obj
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        _ => "image/png",
+    };
+
+    // 1. 先上传图片拿到 URL（不占用全局状态锁）
+    let url = http.upload_file(&user_id, file_name, mime, &bytes).await?;
+    // 2. 再发 WebSocket 图片消息
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let resp = client
+        .send_picture_message(
+            conversation_type,
+            &target_id,
+            &url,
+            bytes.len() as i64,
+            mime,
+        )
+        .await?;
+    Ok(resp.server_msg_id)
 }

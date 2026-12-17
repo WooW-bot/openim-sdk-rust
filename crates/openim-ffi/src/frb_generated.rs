@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1092287686;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -928545404;
 
 // Section: executor
 
@@ -307,6 +307,44 @@ fn wire__crate__api__mark_conversation_read_impl(
         },
     )
 }
+fn wire__crate__api__revoke_message_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "revoke_message",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_conversation_id = <String>::sse_decode(&mut deserializer);
+            let api_seq = <i64>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::revoke_message(api_conversation_id, api_seq).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__send_group_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -336,6 +374,49 @@ fn wire__crate__api__send_group_text_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok = crate::api::send_group_text(api_group_id, api_text).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__send_picture_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "send_picture",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_conversation_type = <i32>::sse_decode(&mut deserializer);
+            let api_target_id = <String>::sse_decode(&mut deserializer);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::send_picture(
+                            api_conversation_type,
+                            api_target_id,
+                            api_file_path,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -455,6 +536,7 @@ impl SseDecode for crate::api::FfiConversation {
         let mut var_peerNickname = <String>::sse_decode(deserializer);
         let mut var_peerFaceUrl = <String>::sse_decode(deserializer);
         let mut var_latestMsg = <String>::sse_decode(deserializer);
+        let mut var_latestMsgContentType = <i32>::sse_decode(deserializer);
         let mut var_latestMsgSendTime = <i64>::sse_decode(deserializer);
         let mut var_unreadCount = <i64>::sse_decode(deserializer);
         return crate::api::FfiConversation {
@@ -464,6 +546,7 @@ impl SseDecode for crate::api::FfiConversation {
             peer_nickname: var_peerNickname,
             peer_face_url: var_peerFaceUrl,
             latest_msg: var_latestMsg,
+            latest_msg_content_type: var_latestMsgContentType,
             latest_msg_send_time: var_latestMsgSendTime,
             unread_count: var_unreadCount,
         };
@@ -485,6 +568,14 @@ impl SseDecode for crate::api::FfiEvent {
             2 => {
                 let mut var_msg = <crate::api::FfiMessage>::sse_decode(deserializer);
                 return crate::api::FfiEvent::NewMessage { msg: var_msg };
+            }
+            3 => {
+                let mut var_conversationId = <String>::sse_decode(deserializer);
+                let mut var_seq = <i64>::sse_decode(deserializer);
+                return crate::api::FfiEvent::MsgRevoked {
+                    conversation_id: var_conversationId,
+                    seq: var_seq,
+                };
             }
             _ => {
                 unimplemented!("");
@@ -663,9 +754,11 @@ fn pde_ffi_dispatcher_primary_impl(
         5 => wire__crate__api__listen_events_impl(port, ptr, rust_vec_len, data_len),
         6 => wire__crate__api__login_and_connect_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__mark_conversation_read_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__send_group_text_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__send_text_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__sync_and_list_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__revoke_message_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__send_group_text_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__send_picture_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__send_text_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__sync_and_list_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -694,6 +787,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiConversation {
             self.peer_nickname.into_into_dart().into_dart(),
             self.peer_face_url.into_into_dart().into_dart(),
             self.latest_msg.into_into_dart().into_dart(),
+            self.latest_msg_content_type.into_into_dart().into_dart(),
             self.latest_msg_send_time.into_into_dart().into_dart(),
             self.unread_count.into_into_dart().into_dart(),
         ]
@@ -719,6 +813,15 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
             crate::api::FfiEvent::NewMessage { msg } => {
                 [2.into_dart(), msg.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::FfiEvent::MsgRevoked {
+                conversation_id,
+                seq,
+            } => [
+                3.into_dart(),
+                conversation_id.into_into_dart().into_dart(),
+                seq.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             _ => {
                 unimplemented!("");
             }
@@ -819,6 +922,7 @@ impl SseEncode for crate::api::FfiConversation {
         <String>::sse_encode(self.peer_nickname, serializer);
         <String>::sse_encode(self.peer_face_url, serializer);
         <String>::sse_encode(self.latest_msg, serializer);
+        <i32>::sse_encode(self.latest_msg_content_type, serializer);
         <i64>::sse_encode(self.latest_msg_send_time, serializer);
         <i64>::sse_encode(self.unread_count, serializer);
     }
@@ -838,6 +942,14 @@ impl SseEncode for crate::api::FfiEvent {
             crate::api::FfiEvent::NewMessage { msg } => {
                 <i32>::sse_encode(2, serializer);
                 <crate::api::FfiMessage>::sse_encode(msg, serializer);
+            }
+            crate::api::FfiEvent::MsgRevoked {
+                conversation_id,
+                seq,
+            } => {
+                <i32>::sse_encode(3, serializer);
+                <String>::sse_encode(conversation_id, serializer);
+                <i64>::sse_encode(seq, serializer);
             }
             _ => {
                 unimplemented!("");

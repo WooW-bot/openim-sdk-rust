@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1092287686;
+  int get rustContentHash => -928545404;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -97,9 +97,20 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiMarkConversationRead({required String conversationId});
 
+  Future<void> crateApiRevokeMessage({
+    required String conversationId,
+    required PlatformInt64 seq,
+  });
+
   Future<String> crateApiSendGroupText({
     required String groupId,
     required String text,
+  });
+
+  Future<String> crateApiSendPicture({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
   });
 
   Future<String> crateApiSendText({
@@ -331,6 +342,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiRevokeMessage({
+    required String conversationId,
+    required PlatformInt64 seq,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(seq, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRevokeMessageConstMeta,
+        argValues: [conversationId, seq],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRevokeMessageConstMeta => const TaskConstMeta(
+    debugName: "revoke_message",
+    argNames: ["conversationId", "seq"],
+  );
+
+  @override
   Future<String> crateApiSendGroupText({
     required String groupId,
     required String text,
@@ -344,7 +389,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -365,6 +410,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiSendPicture({
+    required int conversationType,
+    required String targetId,
+    required String filePath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_String(targetId, serializer);
+          sse_encode_String(filePath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendPictureConstMeta,
+        argValues: [conversationType, targetId, filePath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendPictureConstMeta => const TaskConstMeta(
+    debugName: "send_picture",
+    argNames: ["conversationType", "targetId", "filePath"],
+  );
+
+  @override
   Future<String> crateApiSendText({
     required String recvId,
     required String text,
@@ -378,7 +459,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -410,7 +491,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -458,8 +539,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FfiConversation dco_decode_ffi_conversation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return FfiConversation(
       conversationId: dco_decode_String(arr[0]),
       conversationType: dco_decode_i_32(arr[1]),
@@ -467,8 +548,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       peerNickname: dco_decode_String(arr[3]),
       peerFaceUrl: dco_decode_String(arr[4]),
       latestMsg: dco_decode_String(arr[5]),
-      latestMsgSendTime: dco_decode_i_64(arr[6]),
-      unreadCount: dco_decode_i_64(arr[7]),
+      latestMsgContentType: dco_decode_i_32(arr[6]),
+      latestMsgSendTime: dco_decode_i_64(arr[7]),
+      unreadCount: dco_decode_i_64(arr[8]),
     );
   }
 
@@ -483,6 +565,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 2:
         return FfiEvent_NewMessage(
           msg: dco_decode_box_autoadd_ffi_message(raw[1]),
+        );
+      case 3:
+        return FfiEvent_MsgRevoked(
+          conversationId: dco_decode_String(raw[1]),
+          seq: dco_decode_i_64(raw[2]),
         );
       default:
         throw Exception("unreachable");
@@ -631,6 +718,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_peerNickname = sse_decode_String(deserializer);
     var var_peerFaceUrl = sse_decode_String(deserializer);
     var var_latestMsg = sse_decode_String(deserializer);
+    var var_latestMsgContentType = sse_decode_i_32(deserializer);
     var var_latestMsgSendTime = sse_decode_i_64(deserializer);
     var var_unreadCount = sse_decode_i_64(deserializer);
     return FfiConversation(
@@ -640,6 +728,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       peerNickname: var_peerNickname,
       peerFaceUrl: var_peerFaceUrl,
       latestMsg: var_latestMsg,
+      latestMsgContentType: var_latestMsgContentType,
       latestMsgSendTime: var_latestMsgSendTime,
       unreadCount: var_unreadCount,
     );
@@ -659,6 +748,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 2:
         var var_msg = sse_decode_box_autoadd_ffi_message(deserializer);
         return FfiEvent_NewMessage(msg: var_msg);
+      case 3:
+        var var_conversationId = sse_decode_String(deserializer);
+        var var_seq = sse_decode_i_64(deserializer);
+        return FfiEvent_MsgRevoked(
+          conversationId: var_conversationId,
+          seq: var_seq,
+        );
       default:
         throw UnimplementedError('');
     }
@@ -860,6 +956,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.peerNickname, serializer);
     sse_encode_String(self.peerFaceUrl, serializer);
     sse_encode_String(self.latestMsg, serializer);
+    sse_encode_i_32(self.latestMsgContentType, serializer);
     sse_encode_i_64(self.latestMsgSendTime, serializer);
     sse_encode_i_64(self.unreadCount, serializer);
   }
@@ -876,6 +973,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case FfiEvent_NewMessage(msg: final msg):
         sse_encode_i_32(2, serializer);
         sse_encode_box_autoadd_ffi_message(msg, serializer);
+      case FfiEvent_MsgRevoked(
+        conversationId: final conversationId,
+        seq: final seq,
+      ):
+        sse_encode_i_32(3, serializer);
+        sse_encode_String(conversationId, serializer);
+        sse_encode_i_64(seq, serializer);
     }
   }
 
