@@ -35,6 +35,33 @@ pub struct StoredConversation {
     pub recv_msg_opt: i32, // 0 = 正常接收, 1 = 接收但不提醒, 2 = 屏蔽
 }
 
+/// 本地缓存的好友结构
+#[derive(Debug, Clone)]
+pub struct StoredFriend {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub remark: String,
+}
+
+/// 本地缓存的群组结构
+#[derive(Debug, Clone)]
+pub struct StoredGroup {
+    pub group_id: String,
+    pub group_name: String,
+    pub face_url: String,
+    pub member_count: u32,
+}
+
+/// 本地缓存的黑名单结构
+#[derive(Debug, Clone)]
+pub struct StoredBlack {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub create_time: i64,
+}
+
 impl LocalDb {
     /// 打开数据库并初始化表结构
     pub fn open(path: &str) -> Result<Self> {
@@ -67,6 +94,24 @@ impl LocalDb {
                 unread_count INTEGER NOT NULL DEFAULT 0,
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 recv_msg_opt INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS local_friends (
+                user_id TEXT PRIMARY KEY,
+                nickname TEXT NOT NULL,
+                face_url TEXT NOT NULL,
+                remark TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS local_groups (
+                group_id TEXT PRIMARY KEY,
+                group_name TEXT NOT NULL,
+                face_url TEXT NOT NULL,
+                member_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS local_blacks (
+                user_id TEXT PRIMARY KEY,
+                nickname TEXT NOT NULL,
+                face_url TEXT NOT NULL,
+                create_time INTEGER NOT NULL DEFAULT 0
             );
             ",
         )?;
@@ -420,5 +465,128 @@ impl LocalDb {
             params![conversation_id, recv_msg_opt],
         )?;
         Ok(())
+    }
+
+    /// 全量替换本地好友缓存
+    pub fn replace_friends(&self, friends: &[StoredFriend]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_friends", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_friends (user_id, nickname, face_url, remark)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for f in friends {
+                stmt.execute(params![f.user_id, f.nickname, f.face_url, f.remark])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的好友列表
+    pub fn list_friends(&self) -> Result<Vec<StoredFriend>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, nickname, face_url, remark FROM local_friends ORDER BY user_id ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredFriend {
+                user_id: row.get(0)?,
+                nickname: row.get(1)?,
+                face_url: row.get(2)?,
+                remark: row.get(3)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 全量替换本地已加入群组缓存
+    pub fn replace_groups(&self, groups: &[StoredGroup]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_groups", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_groups (group_id, group_name, face_url, member_count)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for g in groups {
+                stmt.execute(params![
+                    g.group_id,
+                    g.group_name,
+                    g.face_url,
+                    g.member_count as i64
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的群组列表
+    pub fn list_groups(&self) -> Result<Vec<StoredGroup>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT group_id, group_name, face_url, member_count FROM local_groups ORDER BY group_id ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let count: i64 = row.get(3)?;
+            Ok(StoredGroup {
+                group_id: row.get(0)?,
+                group_name: row.get(1)?,
+                face_url: row.get(2)?,
+                member_count: count.max(0) as u32,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 全量替换本地黑名单缓存
+    pub fn replace_blacks(&self, blacks: &[StoredBlack]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_blacks", [])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_blacks (user_id, nickname, face_url, create_time)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for b in blacks {
+                stmt.execute(params![b.user_id, b.nickname, b.face_url, b.create_time])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询本地缓存的黑名单列表
+    pub fn list_blacks(&self) -> Result<Vec<StoredBlack>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, nickname, face_url, create_time FROM local_blacks ORDER BY create_time DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(StoredBlack {
+                user_id: row.get(0)?,
+                nickname: row.get(1)?,
+                face_url: row.get(2)?,
+                create_time: row.get(3)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
     }
 }

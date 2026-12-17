@@ -8,11 +8,11 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'api.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_http_and_user`, `infer_mime`, `state`, `upload_local_file`
+// These functions are ignored because they are not marked as `pub`: `get_db`, `get_http_and_user`, `infer_mime`, `state`, `upload_local_file`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `SdkState`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`
 
-/// 1. 登录并连接本地服务端
+/// 1. 开发快捷登录（通过 admin secret 获取 token 并建连）
 Future<void> loginAndConnect({
   required String apiAddr,
   required String wsAddr,
@@ -22,6 +22,23 @@ Future<void> loginAndConnect({
   apiAddr: apiAddr,
   wsAddr: wsAddr,
   userId: userId,
+  dbPath: dbPath,
+);
+
+/// 1b. 生产环境登录（使用业务服务端下发的 token 直接建连）
+Future<void> loginWithToken({
+  required String apiAddr,
+  required String wsAddr,
+  required String userId,
+  required String token,
+  required int platformId,
+  required String dbPath,
+}) => RustLib.instance.api.crateApiLoginWithToken(
+  apiAddr: apiAddr,
+  wsAddr: wsAddr,
+  userId: userId,
+  token: token,
+  platformId: platformId,
   dbPath: dbPath,
 );
 
@@ -200,6 +217,332 @@ Future<String> sendQuote({
   text: text,
 );
 
+/// 21. 分页查询本地历史消息（start_seq <= 0 时从最新消息开始）
+Future<List<FfiMessage>> getHistoryMessages({
+  required String conversationId,
+  required PlatformInt64 startSeq,
+  required PlatformInt64 count,
+}) => RustLib.instance.api.crateApiGetHistoryMessages(
+  conversationId: conversationId,
+  startSeq: startSeq,
+  count: count,
+);
+
+/// 22. 删除本地指定消息
+Future<void> deleteMessage({
+  required String conversationId,
+  required PlatformInt64 seq,
+}) => RustLib.instance.api.crateApiDeleteMessage(
+  conversationId: conversationId,
+  seq: seq,
+);
+
+/// 23. 清空会话消息（同时清空服务端与本地）
+Future<void> clearConversationMessages({required String conversationId}) =>
+    RustLib.instance.api.crateApiClearConversationMessages(
+      conversationId: conversationId,
+    );
+
+/// 24. 本地搜索消息（conversation_id 为 None 时搜索全部会话）
+Future<List<FfiMessage>> searchLocalMessages({
+  String? conversationId,
+  required String keyword,
+  required PlatformInt64 limit,
+}) => RustLib.instance.api.crateApiSearchLocalMessages(
+  conversationId: conversationId,
+  keyword: keyword,
+  limit: limit,
+);
+
+/// 25. 发送已读回执并清零本地未读数
+Future<void> markMessagesRead({
+  required String conversationId,
+  required PlatformInt64 hasReadSeq,
+  required Int64List seqs,
+}) => RustLib.instance.api.crateApiMarkMessagesRead(
+  conversationId: conversationId,
+  hasReadSeq: hasReadSeq,
+  seqs: seqs,
+);
+
+/// 26. 设置会话置顶
+Future<void> setConversationPinned({
+  required String conversationId,
+  required int conversationType,
+  required bool isPinned,
+}) => RustLib.instance.api.crateApiSetConversationPinned(
+  conversationId: conversationId,
+  conversationType: conversationType,
+  isPinned: isPinned,
+);
+
+/// 27. 设置会话免打扰（0=正常, 1=接收不提醒, 2=屏蔽）
+Future<void> setConversationRecvMsgOpt({
+  required String conversationId,
+  required int conversationType,
+  required int recvMsgOpt,
+}) => RustLib.instance.api.crateApiSetConversationRecvMsgOpt(
+  conversationId: conversationId,
+  conversationType: conversationType,
+  recvMsgOpt: recvMsgOpt,
+);
+
+/// 28. 登出并关闭长连接、清理内存会话状态
+Future<void> logout() => RustLib.instance.api.crateApiLogout();
+
+/// 29. 获取当前登录状态（1=未登录/已登出, 2=登录中, 3=已登录）
+Future<int> getLoginStatus() => RustLib.instance.api.crateApiGetLoginStatus();
+
+/// 30. 获取当前已登录的 userID（未登录返回 None）
+Future<String?> getLoginUser() => RustLib.instance.api.crateApiGetLoginUser();
+
+/// 31. 发送好友申请
+Future<void> addFriend({required String toUserId, required String reqMsg}) =>
+    RustLib.instance.api.crateApiAddFriend(toUserId: toUserId, reqMsg: reqMsg);
+
+/// 32. 删除好友
+Future<void> deleteFriend({required String friendUserId}) =>
+    RustLib.instance.api.crateApiDeleteFriend(friendUserId: friendUserId);
+
+/// 33. 同意好友申请
+Future<void> acceptFriendApplication({
+  required String fromUserId,
+  required String handleMsg,
+}) => RustLib.instance.api.crateApiAcceptFriendApplication(
+  fromUserId: fromUserId,
+  handleMsg: handleMsg,
+);
+
+/// 34. 拒绝好友申请
+Future<void> refuseFriendApplication({
+  required String fromUserId,
+  required String handleMsg,
+}) => RustLib.instance.api.crateApiRefuseFriendApplication(
+  fromUserId: fromUserId,
+  handleMsg: handleMsg,
+);
+
+/// 35. 获取收到的好友申请列表
+Future<List<FfiFriendApplication>> getRecvFriendApplicationList() =>
+    RustLib.instance.api.crateApiGetRecvFriendApplicationList();
+
+/// 36. 获取自己发出的好友申请列表
+Future<List<FfiFriendApplication>> getSelfFriendApplicationList() =>
+    RustLib.instance.api.crateApiGetSelfFriendApplicationList();
+
+/// 37. 修改好友备注
+Future<void> setFriendRemark({
+  required String friendUserId,
+  required String remark,
+}) => RustLib.instance.api.crateApiSetFriendRemark(
+  friendUserId: friendUserId,
+  remark: remark,
+);
+
+/// 38. 拉黑用户
+Future<void> addBlack({required String blackUserId, required String ex}) =>
+    RustLib.instance.api.crateApiAddBlack(blackUserId: blackUserId, ex: ex);
+
+/// 39. 移出黑名单
+Future<void> removeBlack({required String blackUserId}) =>
+    RustLib.instance.api.crateApiRemoveBlack(blackUserId: blackUserId);
+
+/// 40. 获取黑名单列表
+Future<List<FfiBlackInfo>> getBlackList() =>
+    RustLib.instance.api.crateApiGetBlackList();
+
+/// 41. 创建群聊
+Future<FfiGroup> createGroup({
+  required String groupName,
+  required String faceUrl,
+  required String introduction,
+  required String notification,
+  required List<String> memberUserIds,
+}) => RustLib.instance.api.crateApiCreateGroup(
+  groupName: groupName,
+  faceUrl: faceUrl,
+  introduction: introduction,
+  notification: notification,
+  memberUserIds: memberUserIds,
+);
+
+/// 42. 申请加入群聊（join_source: 2=邀请, 3=搜索, 4=二维码）
+Future<void> joinGroup({
+  required String groupId,
+  required String reqMsg,
+  required int joinSource,
+}) => RustLib.instance.api.crateApiJoinGroup(
+  groupId: groupId,
+  reqMsg: reqMsg,
+  joinSource: joinSource,
+);
+
+/// 43. 退出群聊
+Future<void> quitGroup({required String groupId}) =>
+    RustLib.instance.api.crateApiQuitGroup(groupId: groupId);
+
+/// 44. 解散群聊
+Future<void> dismissGroup({required String groupId}) =>
+    RustLib.instance.api.crateApiDismissGroup(groupId: groupId);
+
+/// 45. 修改群资料/群公告
+Future<void> setGroupInfo({
+  required String groupId,
+  String? groupName,
+  String? faceUrl,
+  String? notification,
+  String? introduction,
+}) => RustLib.instance.api.crateApiSetGroupInfo(
+  groupId: groupId,
+  groupName: groupName,
+  faceUrl: faceUrl,
+  notification: notification,
+  introduction: introduction,
+);
+
+/// 46. 邀请用户进群
+Future<void> inviteUserToGroup({
+  required String groupId,
+  required String reason,
+  required List<String> userIds,
+}) => RustLib.instance.api.crateApiInviteUserToGroup(
+  groupId: groupId,
+  reason: reason,
+  userIds: userIds,
+);
+
+/// 47. 踢出群成员
+Future<void> kickGroupMember({
+  required String groupId,
+  required String reason,
+  required List<String> userIds,
+}) => RustLib.instance.api.crateApiKickGroupMember(
+  groupId: groupId,
+  reason: reason,
+  userIds: userIds,
+);
+
+/// 48. 转让群主
+Future<void> transferGroupOwner({
+  required String groupId,
+  required String newOwnerUserId,
+}) => RustLib.instance.api.crateApiTransferGroupOwner(
+  groupId: groupId,
+  newOwnerUserId: newOwnerUserId,
+);
+
+/// 49. 分页获取群成员列表（filter: 0=全部, 1=群主, 2=管理员, 3=普通成员）
+Future<List<FfiGroupMember>> getGroupMemberList({
+  required String groupId,
+  required int filter,
+  required int pageNumber,
+  required int showNumber,
+}) => RustLib.instance.api.crateApiGetGroupMemberList(
+  groupId: groupId,
+  filter: filter,
+  pageNumber: pageNumber,
+  showNumber: showNumber,
+);
+
+/// 50. 设置群成员角色（role_level: 20=普通成员, 60=管理员）
+Future<void> setGroupMemberRole({
+  required String groupId,
+  required String userId,
+  required int roleLevel,
+}) => RustLib.instance.api.crateApiSetGroupMemberRole(
+  groupId: groupId,
+  userId: userId,
+  roleLevel: roleLevel,
+);
+
+/// 51. 修改群成员群内昵称
+Future<void> setGroupMemberNickname({
+  required String groupId,
+  required String userId,
+  required String nickname,
+}) => RustLib.instance.api.crateApiSetGroupMemberNickname(
+  groupId: groupId,
+  userId: userId,
+  nickname: nickname,
+);
+
+/// 52. 禁言/取消禁言群成员（muted_seconds == 0 表示取消禁言）
+Future<void> muteGroupMember({
+  required String groupId,
+  required String userId,
+  required int mutedSeconds,
+}) => RustLib.instance.api.crateApiMuteGroupMember(
+  groupId: groupId,
+  userId: userId,
+  mutedSeconds: mutedSeconds,
+);
+
+/// 53. 全员禁言/取消全员禁言
+Future<void> muteGroup({required String groupId, required bool mute}) =>
+    RustLib.instance.api.crateApiMuteGroup(groupId: groupId, mute: mute);
+
+/// 54. 获取收到的进群申请列表
+Future<List<FfiGroupApplication>> getRecvGroupApplicationList() =>
+    RustLib.instance.api.crateApiGetRecvGroupApplicationList();
+
+/// 55. 获取自己发出的进群申请列表
+Future<List<FfiGroupApplication>> getSelfGroupApplicationList() =>
+    RustLib.instance.api.crateApiGetSelfGroupApplicationList();
+
+/// 56. 同意进群申请
+Future<void> acceptGroupApplication({
+  required String groupId,
+  required String fromUserId,
+  required String handleMsg,
+}) => RustLib.instance.api.crateApiAcceptGroupApplication(
+  groupId: groupId,
+  fromUserId: fromUserId,
+  handleMsg: handleMsg,
+);
+
+/// 57. 拒绝进群申请
+Future<void> refuseGroupApplication({
+  required String groupId,
+  required String fromUserId,
+  required String handleMsg,
+}) => RustLib.instance.api.crateApiRefuseGroupApplication(
+  groupId: groupId,
+  fromUserId: fromUserId,
+  handleMsg: handleMsg,
+);
+
+/// 暴露给 Flutter 的黑名单用户信息
+class FfiBlackInfo {
+  final String userId;
+  final String nickname;
+  final String faceUrl;
+  final PlatformInt64 createTime;
+
+  const FfiBlackInfo({
+    required this.userId,
+    required this.nickname,
+    required this.faceUrl,
+    required this.createTime,
+  });
+
+  @override
+  int get hashCode =>
+      userId.hashCode ^
+      nickname.hashCode ^
+      faceUrl.hashCode ^
+      createTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiBlackInfo &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          nickname == other.nickname &&
+          faceUrl == other.faceUrl &&
+          createTime == other.createTime;
+}
+
 class FfiConversation {
   final String conversationId;
   final int conversationType;
@@ -258,6 +601,8 @@ sealed class FfiEvent with _$FfiEvent {
   const factory FfiEvent.connected() = FfiEvent_Connected;
   const factory FfiEvent.disconnected({required String reason}) =
       FfiEvent_Disconnected;
+  const factory FfiEvent.kickedOffline() = FfiEvent_KickedOffline;
+  const factory FfiEvent.userTokenExpired() = FfiEvent_UserTokenExpired;
   const factory FfiEvent.newMessage({required FfiMessage msg}) =
       FfiEvent_NewMessage;
   const factory FfiEvent.msgRevoked({
@@ -294,6 +639,66 @@ class FfiFriend {
           remark == other.remark;
 }
 
+/// 暴露给 Flutter 的好友申请记录
+class FfiFriendApplication {
+  final String fromUserId;
+  final String fromNickname;
+  final String fromFaceUrl;
+  final String toUserId;
+  final String toNickname;
+  final String toFaceUrl;
+  final int handleResult;
+  final String reqMsg;
+  final PlatformInt64 createTime;
+  final String handleMsg;
+  final PlatformInt64 handleTime;
+
+  const FfiFriendApplication({
+    required this.fromUserId,
+    required this.fromNickname,
+    required this.fromFaceUrl,
+    required this.toUserId,
+    required this.toNickname,
+    required this.toFaceUrl,
+    required this.handleResult,
+    required this.reqMsg,
+    required this.createTime,
+    required this.handleMsg,
+    required this.handleTime,
+  });
+
+  @override
+  int get hashCode =>
+      fromUserId.hashCode ^
+      fromNickname.hashCode ^
+      fromFaceUrl.hashCode ^
+      toUserId.hashCode ^
+      toNickname.hashCode ^
+      toFaceUrl.hashCode ^
+      handleResult.hashCode ^
+      reqMsg.hashCode ^
+      createTime.hashCode ^
+      handleMsg.hashCode ^
+      handleTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiFriendApplication &&
+          runtimeType == other.runtimeType &&
+          fromUserId == other.fromUserId &&
+          fromNickname == other.fromNickname &&
+          fromFaceUrl == other.fromFaceUrl &&
+          toUserId == other.toUserId &&
+          toNickname == other.toNickname &&
+          toFaceUrl == other.toFaceUrl &&
+          handleResult == other.handleResult &&
+          reqMsg == other.reqMsg &&
+          createTime == other.createTime &&
+          handleMsg == other.handleMsg &&
+          handleTime == other.handleTime;
+}
+
 /// 暴露给 Flutter 的群组信息
 class FfiGroup {
   final String groupId;
@@ -324,6 +729,110 @@ class FfiGroup {
           groupName == other.groupName &&
           faceUrl == other.faceUrl &&
           memberCount == other.memberCount;
+}
+
+/// 暴露给 Flutter 的进群申请记录
+class FfiGroupApplication {
+  final String groupId;
+  final String groupName;
+  final String groupFaceUrl;
+  final String userId;
+  final String nickname;
+  final String userFaceUrl;
+  final int handleResult;
+  final String reqMsg;
+  final String handleMsg;
+  final PlatformInt64 reqTime;
+  final PlatformInt64 handleTime;
+
+  const FfiGroupApplication({
+    required this.groupId,
+    required this.groupName,
+    required this.groupFaceUrl,
+    required this.userId,
+    required this.nickname,
+    required this.userFaceUrl,
+    required this.handleResult,
+    required this.reqMsg,
+    required this.handleMsg,
+    required this.reqTime,
+    required this.handleTime,
+  });
+
+  @override
+  int get hashCode =>
+      groupId.hashCode ^
+      groupName.hashCode ^
+      groupFaceUrl.hashCode ^
+      userId.hashCode ^
+      nickname.hashCode ^
+      userFaceUrl.hashCode ^
+      handleResult.hashCode ^
+      reqMsg.hashCode ^
+      handleMsg.hashCode ^
+      reqTime.hashCode ^
+      handleTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiGroupApplication &&
+          runtimeType == other.runtimeType &&
+          groupId == other.groupId &&
+          groupName == other.groupName &&
+          groupFaceUrl == other.groupFaceUrl &&
+          userId == other.userId &&
+          nickname == other.nickname &&
+          userFaceUrl == other.userFaceUrl &&
+          handleResult == other.handleResult &&
+          reqMsg == other.reqMsg &&
+          handleMsg == other.handleMsg &&
+          reqTime == other.reqTime &&
+          handleTime == other.handleTime;
+}
+
+/// 暴露给 Flutter 的群成员信息
+class FfiGroupMember {
+  final String groupId;
+  final String userId;
+  final int roleLevel;
+  final PlatformInt64 joinTime;
+  final String nickname;
+  final String faceUrl;
+  final PlatformInt64 muteEndTime;
+
+  const FfiGroupMember({
+    required this.groupId,
+    required this.userId,
+    required this.roleLevel,
+    required this.joinTime,
+    required this.nickname,
+    required this.faceUrl,
+    required this.muteEndTime,
+  });
+
+  @override
+  int get hashCode =>
+      groupId.hashCode ^
+      userId.hashCode ^
+      roleLevel.hashCode ^
+      joinTime.hashCode ^
+      nickname.hashCode ^
+      faceUrl.hashCode ^
+      muteEndTime.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FfiGroupMember &&
+          runtimeType == other.runtimeType &&
+          groupId == other.groupId &&
+          userId == other.userId &&
+          roleLevel == other.roleLevel &&
+          joinTime == other.joinTime &&
+          nickname == other.nickname &&
+          faceUrl == other.faceUrl &&
+          muteEndTime == other.muteEndTime;
 }
 
 /// 暴露给 Flutter 的消息结构（纯值类型，FRB 会自动生成对应的 Dart class）

@@ -17,7 +17,50 @@ pub mod content_type {
     pub const FACE: i32 = 115;
     pub const ADVANCED_TEXT: i32 = 117;
     pub const MARKDOWN_TEXT: i32 = 118;
+
+    // 好友通知 (1201-1210)
+    pub const FRIEND_APPLICATION_APPROVED: i32 = 1201;
+    pub const FRIEND_APPLICATION_REJECTED: i32 = 1202;
+    pub const FRIEND_APPLICATION: i32 = 1203;
+    pub const FRIEND_ADDED: i32 = 1204;
+    pub const FRIEND_DELETED: i32 = 1205;
+    pub const FRIEND_REMARK_SET: i32 = 1206;
+    pub const BLACK_ADDED: i32 = 1207;
+    pub const BLACK_DELETED: i32 = 1208;
+    pub const FRIEND_INFO_UPDATED: i32 = 1209;
+    pub const FRIENDS_INFO_UPDATE: i32 = 1210;
+
+    // 会话与用户通知 (1300-1399)
+    pub const CONVERSATION_CHANGE: i32 = 1300;
+    pub const USER_INFO_UPDATED: i32 = 1303;
+
+    // 群通知 (1501-1520)
+    pub const GROUP_CREATED: i32 = 1501;
+    pub const GROUP_INFO_SET: i32 = 1502;
+    pub const JOIN_GROUP_APPLICATION: i32 = 1503;
+    pub const MEMBER_QUIT: i32 = 1504;
+    pub const GROUP_APPLICATION_ACCEPTED: i32 = 1505;
+    pub const GROUP_APPLICATION_REJECTED: i32 = 1506;
+    pub const GROUP_OWNER_TRANSFERRED: i32 = 1507;
+    pub const MEMBER_KICKED: i32 = 1508;
+    pub const MEMBER_INVITED: i32 = 1509;
+    pub const MEMBER_ENTER: i32 = 1510;
+    pub const GROUP_DISMISSED: i32 = 1511;
+    pub const GROUP_MEMBER_MUTED: i32 = 1512;
+    pub const GROUP_MEMBER_CANCEL_MUTED: i32 = 1513;
+    pub const GROUP_MUTED: i32 = 1514;
+    pub const GROUP_CANCEL_MUTED: i32 = 1515;
+    pub const GROUP_MEMBER_INFO_SET: i32 = 1516;
+    pub const GROUP_MEMBER_SET_TO_ADMIN: i32 = 1517;
+    pub const GROUP_MEMBER_SET_TO_ORDINARY: i32 = 1518;
+    pub const GROUP_INFO_SET_ANNOUNCEMENT: i32 = 1519;
+    pub const GROUP_INFO_SET_NAME: i32 = 1520;
+
+    // 其他系统通知
+    pub const CLEAR_CONVERSATION: i32 = 1703;
     pub const REVOKE_NOTIFICATION: i32 = 2101;
+    pub const DELETE_MSGS_NOTIFICATION: i32 = 2102;
+    pub const HAS_READ_RECEIPT: i32 = 2200;
 }
 
 /// 文本消息（101）

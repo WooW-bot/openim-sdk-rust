@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1882861824;
+  int get rustContentHash => -1625163690;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -78,11 +78,98 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
+  Future<void> crateApiAcceptFriendApplication({
+    required String fromUserId,
+    required String handleMsg,
+  });
+
+  Future<void> crateApiAcceptGroupApplication({
+    required String groupId,
+    required String fromUserId,
+    required String handleMsg,
+  });
+
+  Future<void> crateApiAddBlack({
+    required String blackUserId,
+    required String ex,
+  });
+
+  Future<void> crateApiAddFriend({
+    required String toUserId,
+    required String reqMsg,
+  });
+
+  Future<void> crateApiClearConversationMessages({
+    required String conversationId,
+  });
+
+  Future<FfiGroup> crateApiCreateGroup({
+    required String groupName,
+    required String faceUrl,
+    required String introduction,
+    required String notification,
+    required List<String> memberUserIds,
+  });
+
+  Future<void> crateApiDeleteFriend({required String friendUserId});
+
+  Future<void> crateApiDeleteMessage({
+    required String conversationId,
+    required PlatformInt64 seq,
+  });
+
+  Future<void> crateApiDismissGroup({required String groupId});
+
+  Future<List<FfiBlackInfo>> crateApiGetBlackList();
+
   Future<List<FfiFriend>> crateApiGetFriendList();
+
+  Future<List<FfiGroupMember>> crateApiGetGroupMemberList({
+    required String groupId,
+    required int filter,
+    required int pageNumber,
+    required int showNumber,
+  });
+
+  Future<List<FfiMessage>> crateApiGetHistoryMessages({
+    required String conversationId,
+    required PlatformInt64 startSeq,
+    required PlatformInt64 count,
+  });
 
   Future<List<FfiGroup>> crateApiGetJoinedGroups();
 
+  Future<int> crateApiGetLoginStatus();
+
+  Future<String?> crateApiGetLoginUser();
+
+  Future<List<FfiFriendApplication>> crateApiGetRecvFriendApplicationList();
+
+  Future<List<FfiGroupApplication>> crateApiGetRecvGroupApplicationList();
+
+  Future<List<FfiFriendApplication>> crateApiGetSelfFriendApplicationList();
+
+  Future<List<FfiGroupApplication>> crateApiGetSelfGroupApplicationList();
+
   Future<void> crateApiInitApp();
+
+  Future<void> crateApiInviteUserToGroup({
+    required String groupId,
+    required String reason,
+    required List<String> userIds,
+  });
+
+  Future<void> crateApiJoinGroup({
+    required String groupId,
+    required String reqMsg,
+    required int joinSource,
+  });
+
+  Future<void> crateApiKickGroupMember({
+    required String groupId,
+    required String reason,
+    required List<String> userIds,
+  });
 
   Future<List<FfiConversation>> crateApiListConversations();
 
@@ -95,11 +182,57 @@ abstract class RustLibApi extends BaseApi {
     required String dbPath,
   });
 
+  Future<void> crateApiLoginWithToken({
+    required String apiAddr,
+    required String wsAddr,
+    required String userId,
+    required String token,
+    required int platformId,
+    required String dbPath,
+  });
+
+  Future<void> crateApiLogout();
+
   Future<void> crateApiMarkConversationRead({required String conversationId});
+
+  Future<void> crateApiMarkMessagesRead({
+    required String conversationId,
+    required PlatformInt64 hasReadSeq,
+    required Int64List seqs,
+  });
+
+  Future<void> crateApiMuteGroup({required String groupId, required bool mute});
+
+  Future<void> crateApiMuteGroupMember({
+    required String groupId,
+    required String userId,
+    required int mutedSeconds,
+  });
+
+  Future<void> crateApiQuitGroup({required String groupId});
+
+  Future<void> crateApiRefuseFriendApplication({
+    required String fromUserId,
+    required String handleMsg,
+  });
+
+  Future<void> crateApiRefuseGroupApplication({
+    required String groupId,
+    required String fromUserId,
+    required String handleMsg,
+  });
+
+  Future<void> crateApiRemoveBlack({required String blackUserId});
 
   Future<void> crateApiRevokeMessage({
     required String conversationId,
     required PlatformInt64 seq,
+  });
+
+  Future<List<FfiMessage>> crateApiSearchLocalMessages({
+    String? conversationId,
+    required String keyword,
+    required PlatformInt64 limit,
   });
 
   Future<String> crateApiSendAtText({
@@ -184,9 +317,51 @@ abstract class RustLibApi extends BaseApi {
     String? snapshotPath,
   });
 
+  Future<void> crateApiSetConversationPinned({
+    required String conversationId,
+    required int conversationType,
+    required bool isPinned,
+  });
+
+  Future<void> crateApiSetConversationRecvMsgOpt({
+    required String conversationId,
+    required int conversationType,
+    required int recvMsgOpt,
+  });
+
+  Future<void> crateApiSetFriendRemark({
+    required String friendUserId,
+    required String remark,
+  });
+
+  Future<void> crateApiSetGroupInfo({
+    required String groupId,
+    String? groupName,
+    String? faceUrl,
+    String? notification,
+    String? introduction,
+  });
+
+  Future<void> crateApiSetGroupMemberNickname({
+    required String groupId,
+    required String userId,
+    required String nickname,
+  });
+
+  Future<void> crateApiSetGroupMemberRole({
+    required String groupId,
+    required String userId,
+    required int roleLevel,
+  });
+
   Future<List<FfiMessage>> crateApiSyncAndList({
     required String conversationId,
     required PlatformInt64 limit,
+  });
+
+  Future<void> crateApiTransferGroupOwner({
+    required String groupId,
+    required String newOwnerUserId,
   });
 }
 
@@ -199,6 +374,350 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
+  Future<void> crateApiAcceptFriendApplication({
+    required String fromUserId,
+    required String handleMsg,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(fromUserId, serializer);
+          sse_encode_String(handleMsg, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 1,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAcceptFriendApplicationConstMeta,
+        argValues: [fromUserId, handleMsg],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAcceptFriendApplicationConstMeta =>
+      const TaskConstMeta(
+        debugName: "accept_friend_application",
+        argNames: ["fromUserId", "handleMsg"],
+      );
+
+  @override
+  Future<void> crateApiAcceptGroupApplication({
+    required String groupId,
+    required String fromUserId,
+    required String handleMsg,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(fromUserId, serializer);
+          sse_encode_String(handleMsg, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 2,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAcceptGroupApplicationConstMeta,
+        argValues: [groupId, fromUserId, handleMsg],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAcceptGroupApplicationConstMeta =>
+      const TaskConstMeta(
+        debugName: "accept_group_application",
+        argNames: ["groupId", "fromUserId", "handleMsg"],
+      );
+
+  @override
+  Future<void> crateApiAddBlack({
+    required String blackUserId,
+    required String ex,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(blackUserId, serializer);
+          sse_encode_String(ex, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 3,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAddBlackConstMeta,
+        argValues: [blackUserId, ex],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAddBlackConstMeta => const TaskConstMeta(
+    debugName: "add_black",
+    argNames: ["blackUserId", "ex"],
+  );
+
+  @override
+  Future<void> crateApiAddFriend({
+    required String toUserId,
+    required String reqMsg,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(toUserId, serializer);
+          sse_encode_String(reqMsg, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 4,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAddFriendConstMeta,
+        argValues: [toUserId, reqMsg],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAddFriendConstMeta => const TaskConstMeta(
+    debugName: "add_friend",
+    argNames: ["toUserId", "reqMsg"],
+  );
+
+  @override
+  Future<void> crateApiClearConversationMessages({
+    required String conversationId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 5,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiClearConversationMessagesConstMeta,
+        argValues: [conversationId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiClearConversationMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "clear_conversation_messages",
+        argNames: ["conversationId"],
+      );
+
+  @override
+  Future<FfiGroup> crateApiCreateGroup({
+    required String groupName,
+    required String faceUrl,
+    required String introduction,
+    required String notification,
+    required List<String> memberUserIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupName, serializer);
+          sse_encode_String(faceUrl, serializer);
+          sse_encode_String(introduction, serializer);
+          sse_encode_String(notification, serializer);
+          sse_encode_list_String(memberUserIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 6,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ffi_group,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiCreateGroupConstMeta,
+        argValues: [
+          groupName,
+          faceUrl,
+          introduction,
+          notification,
+          memberUserIds,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCreateGroupConstMeta => const TaskConstMeta(
+    debugName: "create_group",
+    argNames: [
+      "groupName",
+      "faceUrl",
+      "introduction",
+      "notification",
+      "memberUserIds",
+    ],
+  );
+
+  @override
+  Future<void> crateApiDeleteFriend({required String friendUserId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(friendUserId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiDeleteFriendConstMeta,
+        argValues: [friendUserId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDeleteFriendConstMeta => const TaskConstMeta(
+    debugName: "delete_friend",
+    argNames: ["friendUserId"],
+  );
+
+  @override
+  Future<void> crateApiDeleteMessage({
+    required String conversationId,
+    required PlatformInt64 seq,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(seq, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 8,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiDeleteMessageConstMeta,
+        argValues: [conversationId, seq],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDeleteMessageConstMeta => const TaskConstMeta(
+    debugName: "delete_message",
+    argNames: ["conversationId", "seq"],
+  );
+
+  @override
+  Future<void> crateApiDismissGroup({required String groupId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiDismissGroupConstMeta,
+        argValues: [groupId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiDismissGroupConstMeta =>
+      const TaskConstMeta(debugName: "dismiss_group", argNames: ["groupId"]);
+
+  @override
+  Future<List<FfiBlackInfo>> crateApiGetBlackList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_black_info,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetBlackListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetBlackListConstMeta =>
+      const TaskConstMeta(debugName: "get_black_list", argNames: []);
+
+  @override
   Future<List<FfiFriend>> crateApiGetFriendList() {
     return handler.executeNormal(
       NormalTask(
@@ -207,7 +726,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 1,
+            funcId: 11,
             port: port_,
           );
         },
@@ -226,6 +745,80 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_friend_list", argNames: []);
 
   @override
+  Future<List<FfiGroupMember>> crateApiGetGroupMemberList({
+    required String groupId,
+    required int filter,
+    required int pageNumber,
+    required int showNumber,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_i_32(filter, serializer);
+          sse_encode_i_32(pageNumber, serializer);
+          sse_encode_i_32(showNumber, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_group_member,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetGroupMemberListConstMeta,
+        argValues: [groupId, filter, pageNumber, showNumber],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetGroupMemberListConstMeta => const TaskConstMeta(
+    debugName: "get_group_member_list",
+    argNames: ["groupId", "filter", "pageNumber", "showNumber"],
+  );
+
+  @override
+  Future<List<FfiMessage>> crateApiGetHistoryMessages({
+    required String conversationId,
+    required PlatformInt64 startSeq,
+    required PlatformInt64 count,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(startSeq, serializer);
+          sse_encode_i_64(count, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_message,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetHistoryMessagesConstMeta,
+        argValues: [conversationId, startSeq, count],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetHistoryMessagesConstMeta => const TaskConstMeta(
+    debugName: "get_history_messages",
+    argNames: ["conversationId", "startSeq", "count"],
+  );
+
+  @override
   Future<List<FfiGroup>> crateApiGetJoinedGroups() {
     return handler.executeNormal(
       NormalTask(
@@ -234,7 +827,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 2,
+            funcId: 14,
             port: port_,
           );
         },
@@ -253,6 +846,180 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_joined_groups", argNames: []);
 
   @override
+  Future<int> crateApiGetLoginStatus() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 15,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_i_32,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiGetLoginStatusConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetLoginStatusConstMeta =>
+      const TaskConstMeta(debugName: "get_login_status", argNames: []);
+
+  @override
+  Future<String?> crateApiGetLoginUser() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiGetLoginUserConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetLoginUserConstMeta =>
+      const TaskConstMeta(debugName: "get_login_user", argNames: []);
+
+  @override
+  Future<List<FfiFriendApplication>> crateApiGetRecvFriendApplicationList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 17,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_friend_application,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetRecvFriendApplicationListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetRecvFriendApplicationListConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_recv_friend_application_list",
+        argNames: [],
+      );
+
+  @override
+  Future<List<FfiGroupApplication>> crateApiGetRecvGroupApplicationList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 18,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_group_application,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetRecvGroupApplicationListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetRecvGroupApplicationListConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_recv_group_application_list",
+        argNames: [],
+      );
+
+  @override
+  Future<List<FfiFriendApplication>> crateApiGetSelfFriendApplicationList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_friend_application,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetSelfFriendApplicationListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetSelfFriendApplicationListConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_self_friend_application_list",
+        argNames: [],
+      );
+
+  @override
+  Future<List<FfiGroupApplication>> crateApiGetSelfGroupApplicationList() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 20,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_group_application,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetSelfGroupApplicationListConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetSelfGroupApplicationListConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_self_group_application_list",
+        argNames: [],
+      );
+
+  @override
   Future<void> crateApiInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -261,7 +1028,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 21,
             port: port_,
           );
         },
@@ -280,6 +1047,114 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
+  Future<void> crateApiInviteUserToGroup({
+    required String groupId,
+    required String reason,
+    required List<String> userIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(reason, serializer);
+          sse_encode_list_String(userIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiInviteUserToGroupConstMeta,
+        argValues: [groupId, reason, userIds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiInviteUserToGroupConstMeta => const TaskConstMeta(
+    debugName: "invite_user_to_group",
+    argNames: ["groupId", "reason", "userIds"],
+  );
+
+  @override
+  Future<void> crateApiJoinGroup({
+    required String groupId,
+    required String reqMsg,
+    required int joinSource,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(reqMsg, serializer);
+          sse_encode_i_32(joinSource, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 23,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiJoinGroupConstMeta,
+        argValues: [groupId, reqMsg, joinSource],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiJoinGroupConstMeta => const TaskConstMeta(
+    debugName: "join_group",
+    argNames: ["groupId", "reqMsg", "joinSource"],
+  );
+
+  @override
+  Future<void> crateApiKickGroupMember({
+    required String groupId,
+    required String reason,
+    required List<String> userIds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(reason, serializer);
+          sse_encode_list_String(userIds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiKickGroupMemberConstMeta,
+        argValues: [groupId, reason, userIds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiKickGroupMemberConstMeta => const TaskConstMeta(
+    debugName: "kick_group_member",
+    argNames: ["groupId", "reason", "userIds"],
+  );
+
+  @override
   Future<List<FfiConversation>> crateApiListConversations() {
     return handler.executeNormal(
       NormalTask(
@@ -288,7 +1163,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 25,
             port: port_,
           );
         },
@@ -318,7 +1193,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 5,
+              funcId: 26,
               port: port_,
             );
           },
@@ -356,7 +1231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 6,
+            funcId: 27,
             port: port_,
           );
         },
@@ -377,6 +1252,75 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiLoginWithToken({
+    required String apiAddr,
+    required String wsAddr,
+    required String userId,
+    required String token,
+    required int platformId,
+    required String dbPath,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(apiAddr, serializer);
+          sse_encode_String(wsAddr, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_String(token, serializer);
+          sse_encode_i_32(platformId, serializer);
+          sse_encode_String(dbPath, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiLoginWithTokenConstMeta,
+        argValues: [apiAddr, wsAddr, userId, token, platformId, dbPath],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLoginWithTokenConstMeta => const TaskConstMeta(
+    debugName: "login_with_token",
+    argNames: ["apiAddr", "wsAddr", "userId", "token", "platformId", "dbPath"],
+  );
+
+  @override
+  Future<void> crateApiLogout() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiLogoutConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiLogoutConstMeta =>
+      const TaskConstMeta(debugName: "logout", argNames: []);
+
+  @override
   Future<void> crateApiMarkConversationRead({required String conversationId}) {
     return handler.executeNormal(
       NormalTask(
@@ -386,7 +1330,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 30,
             port: port_,
           );
         },
@@ -408,6 +1352,240 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiMarkMessagesRead({
+    required String conversationId,
+    required PlatformInt64 hasReadSeq,
+    required Int64List seqs,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_64(hasReadSeq, serializer);
+          sse_encode_list_prim_i_64_strict(seqs, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 31,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiMarkMessagesReadConstMeta,
+        argValues: [conversationId, hasReadSeq, seqs],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMarkMessagesReadConstMeta => const TaskConstMeta(
+    debugName: "mark_messages_read",
+    argNames: ["conversationId", "hasReadSeq", "seqs"],
+  );
+
+  @override
+  Future<void> crateApiMuteGroup({
+    required String groupId,
+    required bool mute,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_bool(mute, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiMuteGroupConstMeta,
+        argValues: [groupId, mute],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMuteGroupConstMeta => const TaskConstMeta(
+    debugName: "mute_group",
+    argNames: ["groupId", "mute"],
+  );
+
+  @override
+  Future<void> crateApiMuteGroupMember({
+    required String groupId,
+    required String userId,
+    required int mutedSeconds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_u_32(mutedSeconds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiMuteGroupMemberConstMeta,
+        argValues: [groupId, userId, mutedSeconds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiMuteGroupMemberConstMeta => const TaskConstMeta(
+    debugName: "mute_group_member",
+    argNames: ["groupId", "userId", "mutedSeconds"],
+  );
+
+  @override
+  Future<void> crateApiQuitGroup({required String groupId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiQuitGroupConstMeta,
+        argValues: [groupId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiQuitGroupConstMeta =>
+      const TaskConstMeta(debugName: "quit_group", argNames: ["groupId"]);
+
+  @override
+  Future<void> crateApiRefuseFriendApplication({
+    required String fromUserId,
+    required String handleMsg,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(fromUserId, serializer);
+          sse_encode_String(handleMsg, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRefuseFriendApplicationConstMeta,
+        argValues: [fromUserId, handleMsg],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRefuseFriendApplicationConstMeta =>
+      const TaskConstMeta(
+        debugName: "refuse_friend_application",
+        argNames: ["fromUserId", "handleMsg"],
+      );
+
+  @override
+  Future<void> crateApiRefuseGroupApplication({
+    required String groupId,
+    required String fromUserId,
+    required String handleMsg,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(fromUserId, serializer);
+          sse_encode_String(handleMsg, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRefuseGroupApplicationConstMeta,
+        argValues: [groupId, fromUserId, handleMsg],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRefuseGroupApplicationConstMeta =>
+      const TaskConstMeta(
+        debugName: "refuse_group_application",
+        argNames: ["groupId", "fromUserId", "handleMsg"],
+      );
+
+  @override
+  Future<void> crateApiRemoveBlack({required String blackUserId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(blackUserId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRemoveBlackConstMeta,
+        argValues: [blackUserId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRemoveBlackConstMeta =>
+      const TaskConstMeta(debugName: "remove_black", argNames: ["blackUserId"]);
+
+  @override
   Future<void> crateApiRevokeMessage({
     required String conversationId,
     required PlatformInt64 seq,
@@ -421,7 +1599,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 38,
             port: port_,
           );
         },
@@ -442,6 +1620,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<List<FfiMessage>> crateApiSearchLocalMessages({
+    String? conversationId,
+    required String keyword,
+    required PlatformInt64 limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_String(conversationId, serializer);
+          sse_encode_String(keyword, serializer);
+          sse_encode_i_64(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 39,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_ffi_message,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSearchLocalMessagesConstMeta,
+        argValues: [conversationId, keyword, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSearchLocalMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "search_local_messages",
+        argNames: ["conversationId", "keyword", "limit"],
+      );
+
+  @override
   Future<String> crateApiSendAtText({
     required String groupId,
     required String text,
@@ -457,7 +1672,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 40,
             port: port_,
           );
         },
@@ -499,7 +1714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 41,
             port: port_,
           );
         },
@@ -546,7 +1761,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 42,
             port: port_,
           );
         },
@@ -590,7 +1805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 43,
             port: port_,
           );
         },
@@ -624,7 +1839,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 44,
             port: port_,
           );
         },
@@ -664,7 +1879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 45,
             port: port_,
           );
         },
@@ -712,7 +1927,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 46,
             port: port_,
           );
         },
@@ -752,7 +1967,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 47,
             port: port_,
           );
         },
@@ -802,7 +2017,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 48,
             port: port_,
           );
         },
@@ -836,7 +2051,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 49,
             port: port_,
           );
         },
@@ -868,7 +2083,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 50,
             port: port_,
           );
         },
@@ -908,7 +2123,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 51,
             port: port_,
           );
         },
@@ -941,6 +2156,233 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiSetConversationPinned({
+    required String conversationId,
+    required int conversationType,
+    required bool isPinned,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_bool(isPinned, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 52,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetConversationPinnedConstMeta,
+        argValues: [conversationId, conversationType, isPinned],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetConversationPinnedConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_conversation_pinned",
+        argNames: ["conversationId", "conversationType", "isPinned"],
+      );
+
+  @override
+  Future<void> crateApiSetConversationRecvMsgOpt({
+    required String conversationId,
+    required int conversationType,
+    required int recvMsgOpt,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(conversationId, serializer);
+          sse_encode_i_32(conversationType, serializer);
+          sse_encode_i_32(recvMsgOpt, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 53,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetConversationRecvMsgOptConstMeta,
+        argValues: [conversationId, conversationType, recvMsgOpt],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetConversationRecvMsgOptConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_conversation_recv_msg_opt",
+        argNames: ["conversationId", "conversationType", "recvMsgOpt"],
+      );
+
+  @override
+  Future<void> crateApiSetFriendRemark({
+    required String friendUserId,
+    required String remark,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(friendUserId, serializer);
+          sse_encode_String(remark, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 54,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetFriendRemarkConstMeta,
+        argValues: [friendUserId, remark],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetFriendRemarkConstMeta => const TaskConstMeta(
+    debugName: "set_friend_remark",
+    argNames: ["friendUserId", "remark"],
+  );
+
+  @override
+  Future<void> crateApiSetGroupInfo({
+    required String groupId,
+    String? groupName,
+    String? faceUrl,
+    String? notification,
+    String? introduction,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_opt_String(groupName, serializer);
+          sse_encode_opt_String(faceUrl, serializer);
+          sse_encode_opt_String(notification, serializer);
+          sse_encode_opt_String(introduction, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 55,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupInfoConstMeta,
+        argValues: [groupId, groupName, faceUrl, notification, introduction],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupInfoConstMeta => const TaskConstMeta(
+    debugName: "set_group_info",
+    argNames: [
+      "groupId",
+      "groupName",
+      "faceUrl",
+      "notification",
+      "introduction",
+    ],
+  );
+
+  @override
+  Future<void> crateApiSetGroupMemberNickname({
+    required String groupId,
+    required String userId,
+    required String nickname,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_String(nickname, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 56,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupMemberNicknameConstMeta,
+        argValues: [groupId, userId, nickname],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupMemberNicknameConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_group_member_nickname",
+        argNames: ["groupId", "userId", "nickname"],
+      );
+
+  @override
+  Future<void> crateApiSetGroupMemberRole({
+    required String groupId,
+    required String userId,
+    required int roleLevel,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(userId, serializer);
+          sse_encode_i_32(roleLevel, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 57,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupMemberRoleConstMeta,
+        argValues: [groupId, userId, roleLevel],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupMemberRoleConstMeta => const TaskConstMeta(
+    debugName: "set_group_member_role",
+    argNames: ["groupId", "userId", "roleLevel"],
+  );
+
+  @override
   Future<List<FfiMessage>> crateApiSyncAndList({
     required String conversationId,
     required PlatformInt64 limit,
@@ -954,7 +2396,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 58,
             port: port_,
           );
         },
@@ -972,6 +2414,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSyncAndListConstMeta => const TaskConstMeta(
     debugName: "sync_and_list",
     argNames: ["conversationId", "limit"],
+  );
+
+  @override
+  Future<void> crateApiTransferGroupOwner({
+    required String groupId,
+    required String newOwnerUserId,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(groupId, serializer);
+          sse_encode_String(newOwnerUserId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiTransferGroupOwnerConstMeta,
+        argValues: [groupId, newOwnerUserId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiTransferGroupOwnerConstMeta => const TaskConstMeta(
+    debugName: "transfer_group_owner",
+    argNames: ["groupId", "newOwnerUserId"],
   );
 
   @protected
@@ -993,6 +2469,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool dco_decode_bool(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as bool;
+  }
+
+  @protected
   FfiMessage dco_decode_box_autoadd_ffi_message(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ffi_message(raw);
@@ -1002,6 +2484,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double dco_decode_f_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as double;
+  }
+
+  @protected
+  FfiBlackInfo dco_decode_ffi_black_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return FfiBlackInfo(
+      userId: dco_decode_String(arr[0]),
+      nickname: dco_decode_String(arr[1]),
+      faceUrl: dco_decode_String(arr[2]),
+      createTime: dco_decode_i_64(arr[3]),
+    );
   }
 
   @protected
@@ -1032,10 +2528,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 1:
         return FfiEvent_Disconnected(reason: dco_decode_String(raw[1]));
       case 2:
+        return FfiEvent_KickedOffline();
+      case 3:
+        return FfiEvent_UserTokenExpired();
+      case 4:
         return FfiEvent_NewMessage(
           msg: dco_decode_box_autoadd_ffi_message(raw[1]),
         );
-      case 3:
+      case 5:
         return FfiEvent_MsgRevoked(
           conversationId: dco_decode_String(raw[1]),
           seq: dco_decode_i_64(raw[2]),
@@ -1060,6 +2560,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FfiFriendApplication dco_decode_ffi_friend_application(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return FfiFriendApplication(
+      fromUserId: dco_decode_String(arr[0]),
+      fromNickname: dco_decode_String(arr[1]),
+      fromFaceUrl: dco_decode_String(arr[2]),
+      toUserId: dco_decode_String(arr[3]),
+      toNickname: dco_decode_String(arr[4]),
+      toFaceUrl: dco_decode_String(arr[5]),
+      handleResult: dco_decode_i_32(arr[6]),
+      reqMsg: dco_decode_String(arr[7]),
+      createTime: dco_decode_i_64(arr[8]),
+      handleMsg: dco_decode_String(arr[9]),
+      handleTime: dco_decode_i_64(arr[10]),
+    );
+  }
+
+  @protected
   FfiGroup dco_decode_ffi_group(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1070,6 +2591,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       groupName: dco_decode_String(arr[1]),
       faceUrl: dco_decode_String(arr[2]),
       memberCount: dco_decode_u_32(arr[3]),
+    );
+  }
+
+  @protected
+  FfiGroupApplication dco_decode_ffi_group_application(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return FfiGroupApplication(
+      groupId: dco_decode_String(arr[0]),
+      groupName: dco_decode_String(arr[1]),
+      groupFaceUrl: dco_decode_String(arr[2]),
+      userId: dco_decode_String(arr[3]),
+      nickname: dco_decode_String(arr[4]),
+      userFaceUrl: dco_decode_String(arr[5]),
+      handleResult: dco_decode_i_32(arr[6]),
+      reqMsg: dco_decode_String(arr[7]),
+      handleMsg: dco_decode_String(arr[8]),
+      reqTime: dco_decode_i_64(arr[9]),
+      handleTime: dco_decode_i_64(arr[10]),
+    );
+  }
+
+  @protected
+  FfiGroupMember dco_decode_ffi_group_member(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return FfiGroupMember(
+      groupId: dco_decode_String(arr[0]),
+      userId: dco_decode_String(arr[1]),
+      roleLevel: dco_decode_i_32(arr[2]),
+      joinTime: dco_decode_i_64(arr[3]),
+      nickname: dco_decode_String(arr[4]),
+      faceUrl: dco_decode_String(arr[5]),
+      muteEndTime: dco_decode_i_64(arr[6]),
     );
   }
 
@@ -1109,6 +2668,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<FfiBlackInfo> dco_decode_list_ffi_black_info(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_black_info).toList();
+  }
+
+  @protected
   List<FfiConversation> dco_decode_list_ffi_conversation(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_conversation).toList();
@@ -1121,15 +2686,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<FfiFriendApplication> dco_decode_list_ffi_friend_application(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_ffi_friend_application)
+        .toList();
+  }
+
+  @protected
   List<FfiGroup> dco_decode_list_ffi_group(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_group).toList();
   }
 
   @protected
+  List<FfiGroupApplication> dco_decode_list_ffi_group_application(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_ffi_group_application)
+        .toList();
+  }
+
+  @protected
+  List<FfiGroupMember> dco_decode_list_ffi_group_member(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_ffi_group_member).toList();
+  }
+
+  @protected
   List<FfiMessage> dco_decode_list_ffi_message(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_ffi_message).toList();
+  }
+
+  @protected
+  Int64List dco_decode_list_prim_i_64_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dcoDecodeInt64List(raw);
   }
 
   @protected
@@ -1185,6 +2780,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  bool sse_decode_bool(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
   FfiMessage sse_decode_box_autoadd_ffi_message(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_ffi_message(deserializer));
@@ -1194,6 +2795,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   double sse_decode_f_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getFloat64();
+  }
+
+  @protected
+  FfiBlackInfo sse_decode_ffi_black_info(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_userId = sse_decode_String(deserializer);
+    var var_nickname = sse_decode_String(deserializer);
+    var var_faceUrl = sse_decode_String(deserializer);
+    var var_createTime = sse_decode_i_64(deserializer);
+    return FfiBlackInfo(
+      userId: var_userId,
+      nickname: var_nickname,
+      faceUrl: var_faceUrl,
+      createTime: var_createTime,
+    );
   }
 
   @protected
@@ -1233,9 +2849,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_reason = sse_decode_String(deserializer);
         return FfiEvent_Disconnected(reason: var_reason);
       case 2:
+        return FfiEvent_KickedOffline();
+      case 3:
+        return FfiEvent_UserTokenExpired();
+      case 4:
         var var_msg = sse_decode_box_autoadd_ffi_message(deserializer);
         return FfiEvent_NewMessage(msg: var_msg);
-      case 3:
+      case 5:
         var var_conversationId = sse_decode_String(deserializer);
         var var_seq = sse_decode_i_64(deserializer);
         return FfiEvent_MsgRevoked(
@@ -1263,6 +2883,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FfiFriendApplication sse_decode_ffi_friend_application(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_fromUserId = sse_decode_String(deserializer);
+    var var_fromNickname = sse_decode_String(deserializer);
+    var var_fromFaceUrl = sse_decode_String(deserializer);
+    var var_toUserId = sse_decode_String(deserializer);
+    var var_toNickname = sse_decode_String(deserializer);
+    var var_toFaceUrl = sse_decode_String(deserializer);
+    var var_handleResult = sse_decode_i_32(deserializer);
+    var var_reqMsg = sse_decode_String(deserializer);
+    var var_createTime = sse_decode_i_64(deserializer);
+    var var_handleMsg = sse_decode_String(deserializer);
+    var var_handleTime = sse_decode_i_64(deserializer);
+    return FfiFriendApplication(
+      fromUserId: var_fromUserId,
+      fromNickname: var_fromNickname,
+      fromFaceUrl: var_fromFaceUrl,
+      toUserId: var_toUserId,
+      toNickname: var_toNickname,
+      toFaceUrl: var_toFaceUrl,
+      handleResult: var_handleResult,
+      reqMsg: var_reqMsg,
+      createTime: var_createTime,
+      handleMsg: var_handleMsg,
+      handleTime: var_handleTime,
+    );
+  }
+
+  @protected
   FfiGroup sse_decode_ffi_group(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_groupId = sse_decode_String(deserializer);
@@ -1274,6 +2925,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       groupName: var_groupName,
       faceUrl: var_faceUrl,
       memberCount: var_memberCount,
+    );
+  }
+
+  @protected
+  FfiGroupApplication sse_decode_ffi_group_application(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_groupId = sse_decode_String(deserializer);
+    var var_groupName = sse_decode_String(deserializer);
+    var var_groupFaceUrl = sse_decode_String(deserializer);
+    var var_userId = sse_decode_String(deserializer);
+    var var_nickname = sse_decode_String(deserializer);
+    var var_userFaceUrl = sse_decode_String(deserializer);
+    var var_handleResult = sse_decode_i_32(deserializer);
+    var var_reqMsg = sse_decode_String(deserializer);
+    var var_handleMsg = sse_decode_String(deserializer);
+    var var_reqTime = sse_decode_i_64(deserializer);
+    var var_handleTime = sse_decode_i_64(deserializer);
+    return FfiGroupApplication(
+      groupId: var_groupId,
+      groupName: var_groupName,
+      groupFaceUrl: var_groupFaceUrl,
+      userId: var_userId,
+      nickname: var_nickname,
+      userFaceUrl: var_userFaceUrl,
+      handleResult: var_handleResult,
+      reqMsg: var_reqMsg,
+      handleMsg: var_handleMsg,
+      reqTime: var_reqTime,
+      handleTime: var_handleTime,
+    );
+  }
+
+  @protected
+  FfiGroupMember sse_decode_ffi_group_member(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_groupId = sse_decode_String(deserializer);
+    var var_userId = sse_decode_String(deserializer);
+    var var_roleLevel = sse_decode_i_32(deserializer);
+    var var_joinTime = sse_decode_i_64(deserializer);
+    var var_nickname = sse_decode_String(deserializer);
+    var var_faceUrl = sse_decode_String(deserializer);
+    var var_muteEndTime = sse_decode_i_64(deserializer);
+    return FfiGroupMember(
+      groupId: var_groupId,
+      userId: var_userId,
+      roleLevel: var_roleLevel,
+      joinTime: var_joinTime,
+      nickname: var_nickname,
+      faceUrl: var_faceUrl,
+      muteEndTime: var_muteEndTime,
     );
   }
 
@@ -1323,6 +3026,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<FfiBlackInfo> sse_decode_list_ffi_black_info(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiBlackInfo>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_black_info(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<FfiConversation> sse_decode_list_ffi_conversation(
     SseDeserializer deserializer,
   ) {
@@ -1349,6 +3066,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<FfiFriendApplication> sse_decode_list_ffi_friend_application(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiFriendApplication>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_friend_application(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<FfiGroup> sse_decode_list_ffi_group(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -1356,6 +3087,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <FfiGroup>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_ffi_group(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FfiGroupApplication> sse_decode_list_ffi_group_application(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiGroupApplication>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_group_application(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<FfiGroupMember> sse_decode_list_ffi_group_member(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <FfiGroupMember>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_ffi_group_member(deserializer));
     }
     return ans_;
   }
@@ -1370,6 +3129,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_ffi_message(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  Int64List sse_decode_list_prim_i_64_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getInt64List(len_);
   }
 
   @protected
@@ -1408,12 +3174,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  bool sse_decode_bool(SseDeserializer deserializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return deserializer.buffer.getUint8() != 0;
-  }
-
-  @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
     SseSerializer serializer,
@@ -1446,6 +3206,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_bool(bool self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
   void sse_encode_box_autoadd_ffi_message(
     FfiMessage self,
     SseSerializer serializer,
@@ -1458,6 +3224,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   void sse_encode_f_64(double self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putFloat64(self);
+  }
+
+  @protected
+  void sse_encode_ffi_black_info(FfiBlackInfo self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.nickname, serializer);
+    sse_encode_String(self.faceUrl, serializer);
+    sse_encode_i_64(self.createTime, serializer);
   }
 
   @protected
@@ -1486,14 +3261,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case FfiEvent_Disconnected(reason: final reason):
         sse_encode_i_32(1, serializer);
         sse_encode_String(reason, serializer);
-      case FfiEvent_NewMessage(msg: final msg):
+      case FfiEvent_KickedOffline():
         sse_encode_i_32(2, serializer);
+      case FfiEvent_UserTokenExpired():
+        sse_encode_i_32(3, serializer);
+      case FfiEvent_NewMessage(msg: final msg):
+        sse_encode_i_32(4, serializer);
         sse_encode_box_autoadd_ffi_message(msg, serializer);
       case FfiEvent_MsgRevoked(
         conversationId: final conversationId,
         seq: final seq,
       ):
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_String(conversationId, serializer);
         sse_encode_i_64(seq, serializer);
     }
@@ -1509,12 +3288,65 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_ffi_friend_application(
+    FfiFriendApplication self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.fromUserId, serializer);
+    sse_encode_String(self.fromNickname, serializer);
+    sse_encode_String(self.fromFaceUrl, serializer);
+    sse_encode_String(self.toUserId, serializer);
+    sse_encode_String(self.toNickname, serializer);
+    sse_encode_String(self.toFaceUrl, serializer);
+    sse_encode_i_32(self.handleResult, serializer);
+    sse_encode_String(self.reqMsg, serializer);
+    sse_encode_i_64(self.createTime, serializer);
+    sse_encode_String(self.handleMsg, serializer);
+    sse_encode_i_64(self.handleTime, serializer);
+  }
+
+  @protected
   void sse_encode_ffi_group(FfiGroup self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.groupId, serializer);
     sse_encode_String(self.groupName, serializer);
     sse_encode_String(self.faceUrl, serializer);
     sse_encode_u_32(self.memberCount, serializer);
+  }
+
+  @protected
+  void sse_encode_ffi_group_application(
+    FfiGroupApplication self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.groupId, serializer);
+    sse_encode_String(self.groupName, serializer);
+    sse_encode_String(self.groupFaceUrl, serializer);
+    sse_encode_String(self.userId, serializer);
+    sse_encode_String(self.nickname, serializer);
+    sse_encode_String(self.userFaceUrl, serializer);
+    sse_encode_i_32(self.handleResult, serializer);
+    sse_encode_String(self.reqMsg, serializer);
+    sse_encode_String(self.handleMsg, serializer);
+    sse_encode_i_64(self.reqTime, serializer);
+    sse_encode_i_64(self.handleTime, serializer);
+  }
+
+  @protected
+  void sse_encode_ffi_group_member(
+    FfiGroupMember self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.groupId, serializer);
+    sse_encode_String(self.userId, serializer);
+    sse_encode_i_32(self.roleLevel, serializer);
+    sse_encode_i_64(self.joinTime, serializer);
+    sse_encode_String(self.nickname, serializer);
+    sse_encode_String(self.faceUrl, serializer);
+    sse_encode_i_64(self.muteEndTime, serializer);
   }
 
   @protected
@@ -1551,6 +3383,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_ffi_black_info(
+    List<FfiBlackInfo> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_black_info(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_ffi_conversation(
     List<FfiConversation> self,
     SseSerializer serializer,
@@ -1575,6 +3419,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_ffi_friend_application(
+    List<FfiFriendApplication> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_friend_application(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_ffi_group(
     List<FfiGroup> self,
     SseSerializer serializer,
@@ -1583,6 +3439,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_ffi_group(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ffi_group_application(
+    List<FfiGroupApplication> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_group_application(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_ffi_group_member(
+    List<FfiGroupMember> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_ffi_group_member(item, serializer);
     }
   }
 
@@ -1596,6 +3476,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_ffi_message(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_prim_i_64_strict(
+    Int64List self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putInt64List(self);
   }
 
   @protected
@@ -1633,11 +3523,5 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_unit(void self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-  }
-
-  @protected
-  void sse_encode_bool(bool self, SseSerializer serializer) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    serializer.buffer.putUint8(self ? 1 : 0);
   }
 }

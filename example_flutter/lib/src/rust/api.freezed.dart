@@ -55,12 +55,14 @@ extension FfiEventPatterns on FfiEvent {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_NewMessage value)?  newMessage,TResult Function( FfiEvent_MsgRevoked value)?  msgRevoked,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( FfiEvent_Connected value)?  connected,TResult Function( FfiEvent_Disconnected value)?  disconnected,TResult Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult Function( FfiEvent_NewMessage value)?  newMessage,TResult Function( FfiEvent_MsgRevoked value)?  msgRevoked,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected(_that);case FfiEvent_Disconnected() when disconnected != null:
-return disconnected(_that);case FfiEvent_NewMessage() when newMessage != null:
+return disconnected(_that);case FfiEvent_KickedOffline() when kickedOffline != null:
+return kickedOffline(_that);case FfiEvent_UserTokenExpired() when userTokenExpired != null:
+return userTokenExpired(_that);case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
 return msgRevoked(_that);case _:
   return orElse();
@@ -80,12 +82,14 @@ return msgRevoked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_NewMessage value)  newMessage,required TResult Function( FfiEvent_MsgRevoked value)  msgRevoked,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( FfiEvent_Connected value)  connected,required TResult Function( FfiEvent_Disconnected value)  disconnected,required TResult Function( FfiEvent_KickedOffline value)  kickedOffline,required TResult Function( FfiEvent_UserTokenExpired value)  userTokenExpired,required TResult Function( FfiEvent_NewMessage value)  newMessage,required TResult Function( FfiEvent_MsgRevoked value)  msgRevoked,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
 return connected(_that);case FfiEvent_Disconnected():
-return disconnected(_that);case FfiEvent_NewMessage():
+return disconnected(_that);case FfiEvent_KickedOffline():
+return kickedOffline(_that);case FfiEvent_UserTokenExpired():
+return userTokenExpired(_that);case FfiEvent_NewMessage():
 return newMessage(_that);case FfiEvent_MsgRevoked():
 return msgRevoked(_that);}
 }
@@ -101,12 +105,14 @@ return msgRevoked(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_NewMessage value)?  newMessage,TResult? Function( FfiEvent_MsgRevoked value)?  msgRevoked,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( FfiEvent_Connected value)?  connected,TResult? Function( FfiEvent_Disconnected value)?  disconnected,TResult? Function( FfiEvent_KickedOffline value)?  kickedOffline,TResult? Function( FfiEvent_UserTokenExpired value)?  userTokenExpired,TResult? Function( FfiEvent_NewMessage value)?  newMessage,TResult? Function( FfiEvent_MsgRevoked value)?  msgRevoked,}){
 final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected(_that);case FfiEvent_Disconnected() when disconnected != null:
-return disconnected(_that);case FfiEvent_NewMessage() when newMessage != null:
+return disconnected(_that);case FfiEvent_KickedOffline() when kickedOffline != null:
+return kickedOffline(_that);case FfiEvent_UserTokenExpired() when userTokenExpired != null:
+return userTokenExpired(_that);case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that);case FfiEvent_MsgRevoked() when msgRevoked != null:
 return msgRevoked(_that);case _:
   return null;
@@ -125,11 +131,13 @@ return msgRevoked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function( FfiMessage msg)?  newMessage,TResult Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connected,TResult Function( String reason)?  disconnected,TResult Function()?  kickedOffline,TResult Function()?  userTokenExpired,TResult Function( FfiMessage msg)?  newMessage,TResult Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
-return disconnected(_that.reason);case FfiEvent_NewMessage() when newMessage != null:
+return disconnected(_that.reason);case FfiEvent_KickedOffline() when kickedOffline != null:
+return kickedOffline();case FfiEvent_UserTokenExpired() when userTokenExpired != null:
+return userTokenExpired();case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
 return msgRevoked(_that.conversationId,_that.seq);case _:
   return orElse();
@@ -149,11 +157,13 @@ return msgRevoked(_that.conversationId,_that.seq);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function( FfiMessage msg)  newMessage,required TResult Function( String conversationId,  PlatformInt64 seq)  msgRevoked,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connected,required TResult Function( String reason)  disconnected,required TResult Function()  kickedOffline,required TResult Function()  userTokenExpired,required TResult Function( FfiMessage msg)  newMessage,required TResult Function( String conversationId,  PlatformInt64 seq)  msgRevoked,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected():
 return connected();case FfiEvent_Disconnected():
-return disconnected(_that.reason);case FfiEvent_NewMessage():
+return disconnected(_that.reason);case FfiEvent_KickedOffline():
+return kickedOffline();case FfiEvent_UserTokenExpired():
+return userTokenExpired();case FfiEvent_NewMessage():
 return newMessage(_that.msg);case FfiEvent_MsgRevoked():
 return msgRevoked(_that.conversationId,_that.seq);}
 }
@@ -169,11 +179,13 @@ return msgRevoked(_that.conversationId,_that.seq);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function( FfiMessage msg)?  newMessage,TResult? Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connected,TResult? Function( String reason)?  disconnected,TResult? Function()?  kickedOffline,TResult? Function()?  userTokenExpired,TResult? Function( FfiMessage msg)?  newMessage,TResult? Function( String conversationId,  PlatformInt64 seq)?  msgRevoked,}) {final _that = this;
 switch (_that) {
 case FfiEvent_Connected() when connected != null:
 return connected();case FfiEvent_Disconnected() when disconnected != null:
-return disconnected(_that.reason);case FfiEvent_NewMessage() when newMessage != null:
+return disconnected(_that.reason);case FfiEvent_KickedOffline() when kickedOffline != null:
+return kickedOffline();case FfiEvent_UserTokenExpired() when userTokenExpired != null:
+return userTokenExpired();case FfiEvent_NewMessage() when newMessage != null:
 return newMessage(_that.msg);case FfiEvent_MsgRevoked() when msgRevoked != null:
 return msgRevoked(_that.conversationId,_that.seq);case _:
   return null;
@@ -280,6 +292,70 @@ as String,
 
 
 }
+
+/// @nodoc
+
+
+class FfiEvent_KickedOffline extends FfiEvent {
+  const FfiEvent_KickedOffline(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_KickedOffline);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+  return 'FfiEvent.kickedOffline()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class FfiEvent_UserTokenExpired extends FfiEvent {
+  const FfiEvent_UserTokenExpired(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FfiEvent_UserTokenExpired);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+  return 'FfiEvent.userTokenExpired()';
+}
+
+
+}
+
+
+
 
 /// @nodoc
 

@@ -55,9 +55,14 @@ struct GetJoinedGroupListResp {
 pub struct UserProfile {
     #[serde(rename = "userID")]
     pub user_id: String,
+    #[serde(default)]
     pub nickname: String,
-    #[serde(rename = "faceURL")]
+    #[serde(rename = "faceURL", default)]
     pub face_url: String,
+    #[serde(default)]
+    pub ex: String,
+    #[serde(default)]
+    pub global_recv_msg_opt: i32,
 }
 
 /// 好友资料（对应 sdkws.FriendInfo）
@@ -387,6 +392,62 @@ impl OpenimHttpClient {
             )
             .await?;
         Ok(res.users_info.unwrap_or_default())
+    }
+
+    /// 获取当前登录用户资料
+    pub async fn get_self_user_info(&self, user_id: &str) -> Result<UserProfile> {
+        let mut list = self.get_users_info(&[user_id.to_string()]).await?;
+        list.pop()
+            .ok_or_else(|| anyhow::anyhow!("user not found: {user_id}"))
+    }
+
+    /// 更新当前用户资料或全局免打扰配置（/user/update_user_info_ex）
+    pub async fn set_self_info(
+        &self,
+        user_id: &str,
+        nickname: Option<&str>,
+        face_url: Option<&str>,
+        ex: Option<&str>,
+        global_recv_msg_opt: Option<i32>,
+    ) -> Result<()> {
+        let mut info = serde_json::Map::new();
+        info.insert("userID".into(), serde_json::json!(user_id));
+        if let Some(v) = nickname {
+            info.insert("nickname".into(), serde_json::json!(v));
+        }
+        if let Some(v) = face_url {
+            info.insert("faceURL".into(), serde_json::json!(v));
+        }
+        if let Some(v) = ex {
+            info.insert("ex".into(), serde_json::json!(v));
+        }
+        if let Some(v) = global_recv_msg_opt {
+            info.insert("globalRecvMsgOpt".into(), serde_json::json!(v));
+        }
+        let body = serde_json::json!({
+            "userInfo": serde_json::Value::Object(info),
+        });
+        self.post_empty("/user/update_user_info_ex", &body).await
+    }
+
+    /// 获取用户客户端配置（/user/get_user_client_config）
+    pub async fn get_user_client_config(
+        &self,
+        user_id: &str,
+    ) -> Result<std::collections::HashMap<String, String>> {
+        #[derive(Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            configs: Option<std::collections::HashMap<String, String>>,
+        }
+
+        let res: Resp = self
+            .post(
+                "/user/get_user_client_config",
+                &serde_json::json!({ "userID": user_id }),
+            )
+            .await?;
+        Ok(res.configs.unwrap_or_default())
     }
 
     /// 获取好友列表（/friend/get_friend_list）

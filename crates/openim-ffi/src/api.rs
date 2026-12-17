@@ -13,7 +13,9 @@ use openim_core::message::{
     AtTextElem, CardElem, CustomElem, FileElem, LocationElem, QuoteElem, SoundElem, VideoElem,
     build_quoted_msg,
 };
-use openim_core::ws::{LoginStatus, Platform, SdkEvent, WsClient, connect};
+use openim_core::ws::{
+    LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
+};
 use std::collections::HashMap;
 use tokio::sync::RwLock;
 
@@ -81,6 +83,27 @@ pub struct FfiFriend {
     pub nickname: String,
     pub face_url: String,
     pub remark: String,
+}
+
+/// 暴露给 Flutter 的用户资料
+pub struct FfiUserProfile {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub ex: String,
+    pub global_recv_msg_opt: i32,
+}
+
+impl From<UserProfile> for FfiUserProfile {
+    fn from(u: UserProfile) -> Self {
+        Self {
+            user_id: u.user_id,
+            nickname: u.nickname,
+            face_url: u.face_url,
+            ex: u.ex,
+            global_recv_msg_opt: u.global_recv_msg_opt,
+        }
+    }
 }
 
 /// 暴露给 Flutter 的好友申请记录
@@ -225,6 +248,9 @@ pub enum FfiEvent {
     UserTokenExpired,
     NewMessage { msg: FfiMessage },
     MsgRevoked { conversation_id: String, seq: i64 },
+    FriendChanged { content_type: i32, detail: String },
+    GroupChanged { content_type: i32, detail: String },
+    Notification { content_type: i32, detail: String },
 }
 
 /// 初始化全局 tokio 运行时（FRB 会自动在后台调用）
@@ -292,7 +318,15 @@ pub async fn login_with_token(
     let res: Result<(OpenimHttpClient, Arc<LocalDb>, WsClient)> = async {
         let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
         let db = Arc::new(LocalDb::open(&db_path)?);
-        let client = connect(&ws_addr, &user_id, &token, platform, Arc::clone(&db)).await?;
+        let client = connect_with_http(
+            &ws_addr,
+            &user_id,
+            &token,
+            platform,
+            Arc::clone(&db),
+            Some(http.clone()),
+        )
+        .await?;
         Ok((http, db, client))
     }
     .await;
@@ -300,6 +334,13 @@ pub async fn login_with_token(
     let mut guard = state().write().await;
     match res {
         Ok((http, db, client)) => {
+            let http_warm = http.clone();
+            let db_warm = Arc::clone(&db);
+            let uid_warm = user_id.clone();
+            tokio::spawn(async move {
+                let _ = sync_all_caches(&http_warm, &db_warm, &uid_warm).await;
+            });
+
             guard.client = Some(client);
             guard.db = Some(db);
             guard.http = Some(http);
@@ -339,6 +380,27 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
             },
             SdkEvent::KickedOffline => FfiEvent::KickedOffline,
             SdkEvent::UserTokenExpired => FfiEvent::UserTokenExpired,
+            SdkEvent::FriendChanged {
+                content_type,
+                detail,
+            } => FfiEvent::FriendChanged {
+                content_type,
+                detail,
+            },
+            SdkEvent::GroupChanged {
+                content_type,
+                detail,
+            } => FfiEvent::GroupChanged {
+                content_type,
+                detail,
+            },
+            SdkEvent::Notification {
+                content_type,
+                detail,
+            } => FfiEvent::Notification {
+                content_type,
+                detail,
+            },
         };
         if sink.add(ffi_ev).is_err() {
             break; // Flutter 页面关闭订阅时退出
@@ -1251,4 +1313,101 @@ pub async fn refuse_group_application(
     let (http, _) = get_http_and_user().await?;
     http.respond_group_application(&group_id, &from_user_id, &handle_msg, -1)
         .await
+}
+
+/// 58. 获取当前登录用户资料
+pub async fn get_self_user_info() -> Result<FfiUserProfile> {
+    let (http, user_id) = get_http_and_user().await?;
+    let profile = http.get_self_user_info(&user_id).await?;
+    Ok(FfiUserProfile::from(profile))
+}
+
+/// 59. 批量获取指定用户资料
+pub async fn get_users_info(user_ids: Vec<String>) -> Result<Vec<FfiUserProfile>> {
+    let (http, _) = get_http_and_user().await?;
+    let list = http.get_users_info(&user_ids).await?;
+    Ok(list.into_iter().map(FfiUserProfile::from).collect())
+}
+
+/// 60. 更新当前用户资料（昵称、头像、扩展信息、全局免打扰）
+pub async fn set_self_info(
+    nickname: Option<String>,
+    face_url: Option<String>,
+    ex: Option<String>,
+    global_recv_msg_opt: Option<i32>,
+) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.set_self_info(
+        &user_id,
+        nickname.as_deref(),
+        face_url.as_deref(),
+        ex.as_deref(),
+        global_recv_msg_opt,
+    )
+    .await
+}
+
+/// 61. 设置全局免打扰选项（0=正常, 1=接收不提醒, 2=屏蔽）
+pub async fn set_global_recv_msg_opt(opt: i32) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.set_self_info(&user_id, None, None, None, Some(opt))
+        .await
+}
+
+/// 62. 获取用户客户端配置
+pub async fn get_user_client_config() -> Result<HashMap<String, String>> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.get_user_client_config(&user_id).await
+}
+
+/// 63. 手动触发全量同步好友、黑名单与群组到本地缓存
+pub async fn sync_caches() -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    sync_all_caches(&http, &db, &user_id).await
+}
+
+/// 64. 从本地缓存读取好友列表（离线可用）
+pub async fn get_local_friend_list() -> Result<Vec<FfiFriend>> {
+    let db = get_db().await?;
+    let list = db.list_friends()?;
+    Ok(list
+        .into_iter()
+        .map(|f| FfiFriend {
+            user_id: f.user_id,
+            nickname: f.nickname,
+            face_url: f.face_url,
+            remark: f.remark,
+        })
+        .collect())
+}
+
+/// 65. 从本地缓存读取已加入群组列表（离线可用）
+pub async fn get_local_joined_groups() -> Result<Vec<FfiGroup>> {
+    let db = get_db().await?;
+    let list = db.list_groups()?;
+    Ok(list
+        .into_iter()
+        .map(|g| FfiGroup {
+            group_id: g.group_id,
+            group_name: g.group_name,
+            face_url: g.face_url,
+            member_count: g.member_count,
+        })
+        .collect())
+}
+
+/// 66. 从本地缓存读取黑名单列表（离线可用）
+pub async fn get_local_black_list() -> Result<Vec<FfiBlackInfo>> {
+    let db = get_db().await?;
+    let list = db.list_blacks()?;
+    Ok(list
+        .into_iter()
+        .map(|b| FfiBlackInfo {
+            user_id: b.user_id,
+            nickname: b.nickname,
+            face_url: b.face_url,
+            create_time: b.create_time,
+        })
+        .collect())
 }

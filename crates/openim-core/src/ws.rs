@@ -21,7 +21,8 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-use crate::db::{LocalDb, StoredConversation, StoredMessage};
+use crate::db::{LocalDb, StoredBlack, StoredConversation, StoredFriend, StoredGroup, StoredMessage};
+use crate::http::OpenimHttpClient;
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -63,6 +64,9 @@ pub enum SdkEvent {
     UserTokenExpired,
     NewMessage(StoredMessage),
     MsgRevoked { conversation_id: String, seq: i64 },
+    FriendChanged { content_type: i32, detail: String },
+    GroupChanged { content_type: i32, detail: String },
+    Notification { content_type: i32, detail: String },
 }
 
 /// 通用 WebSocket 请求信封（JSON 模式）
@@ -104,13 +108,25 @@ pub struct WsClient {
     shutdown_tx: watch::Sender<bool>,
 }
 
-/// 建立 WebSocket 连接，启动读写/心跳/自动重连后台任务并返回 WsClient
+/// 建立 WebSocket 连接（不绑定 HTTP 同步客户端）
 pub async fn connect(
     ws_addr: &str,
     user_id: &str,
     token: &str,
     platform: Platform,
     db: Arc<LocalDb>,
+) -> Result<WsClient> {
+    connect_with_http(ws_addr, user_id, token, platform, db, None).await
+}
+
+/// 建立 WebSocket 连接并绑定 HTTP 客户端以支持事件驱动本地缓存同步
+pub async fn connect_with_http(
+    ws_addr: &str,
+    user_id: &str,
+    token: &str,
+    platform: Platform,
+    db: Arc<LocalDb>,
+    http: Option<OpenimHttpClient>,
 ) -> Result<WsClient> {
     let url = build_ws_url(ws_addr, user_id, token, platform)?;
     println!("Connecting to: {url}");
@@ -173,7 +189,7 @@ pub async fn connect(
                     msg = read.next() => {
                         match msg {
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read) {
+                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref()) {
                                     kicked = true;
                                     break;
                                 }
@@ -606,9 +622,10 @@ fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -
 fn handle_binary_msg(
     bytes: &[u8],
     pending: &PendingMap,
-    db: &LocalDb,
+    db: &Arc<LocalDb>,
     event_tx: &broadcast::Sender<SdkEvent>,
     self_user_id: &str,
+    http: Option<&OpenimHttpClient>,
 ) -> bool {
     // 1. 解外层 JSON 信封
     let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
@@ -667,8 +684,8 @@ fn handle_binary_msg(
                         update_conv_from_msgs(db, self_user_id, conv_id, &pull.msgs);
                     }
                     for m in &pull.msgs {
-                        if m.content_type == 2101 {
-                            handle_revoke_notification(db, m, Some(event_tx));
+                        if m.content_type >= 1000 {
+                            handle_notification_msg(db, m, event_tx, self_user_id, http);
                         }
                         let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
                             conversation_id: conv_id.clone(),
@@ -770,4 +787,144 @@ fn handle_revoke_notification(
             }
         }
     }
+}
+
+/// 同步好友与黑名单到本地 SQLite
+pub async fn sync_friends_and_blacks(
+    http: &OpenimHttpClient,
+    db: &LocalDb,
+    user_id: &str,
+) -> Result<()> {
+    let friends = http.get_friend_list(user_id).await?;
+    let stored_friends: Vec<StoredFriend> = friends
+        .into_iter()
+        .map(|f| StoredFriend {
+            user_id: f.friend_user.user_id,
+            nickname: f.friend_user.nickname,
+            face_url: f.friend_user.face_url,
+            remark: f.remark,
+        })
+        .collect();
+    db.replace_friends(&stored_friends)?;
+
+    let blacks = http.get_black_list(user_id).await?;
+    let stored_blacks: Vec<StoredBlack> = blacks
+        .into_iter()
+        .map(|b| StoredBlack {
+            user_id: b.black_user_info.user_id,
+            nickname: b.black_user_info.nickname,
+            face_url: b.black_user_info.face_url,
+            create_time: b.create_time,
+        })
+        .collect();
+    db.replace_blacks(&stored_blacks)?;
+    Ok(())
+}
+
+/// 同步已加入群组到本地 SQLite
+pub async fn sync_groups_cache(
+    http: &OpenimHttpClient,
+    db: &LocalDb,
+    user_id: &str,
+) -> Result<()> {
+    let groups = http.get_joined_group_list(user_id).await?;
+    let stored_groups: Vec<StoredGroup> = groups
+        .into_iter()
+        .map(|g| StoredGroup {
+            group_id: g.group_id,
+            group_name: g.group_name,
+            face_url: g.face_url,
+            member_count: g.member_count,
+        })
+        .collect();
+    db.replace_groups(&stored_groups)?;
+    Ok(())
+}
+
+/// 全量刷新好友、黑名单与群组本地缓存
+pub async fn sync_all_caches(http: &OpenimHttpClient, db: &LocalDb, user_id: &str) -> Result<()> {
+    let _ = sync_friends_and_blacks(http, db, user_id).await;
+    let _ = sync_groups_cache(http, db, user_id).await;
+    Ok(())
+}
+
+fn handle_notification_msg(
+    db: &Arc<LocalDb>,
+    m: &MsgData,
+    event_tx: &broadcast::Sender<SdkEvent>,
+    self_user_id: &str,
+    http: Option<&OpenimHttpClient>,
+) {
+    #[derive(Deserialize)]
+    struct NotifyWrapper {
+        #[serde(default)]
+        detail: String,
+    }
+    #[derive(Deserialize)]
+    struct ConvIdTips {
+        #[serde(rename = "conversationID", default)]
+        conversation_id: String,
+    }
+
+    let ct = m.content_type;
+    if ct == content_type::REVOKE_NOTIFICATION {
+        handle_revoke_notification(db, m, Some(event_tx));
+        return;
+    }
+
+    let detail = serde_json::from_slice::<NotifyWrapper>(&m.content)
+        .map(|w| w.detail)
+        .unwrap_or_else(|_| String::from_utf8_lossy(&m.content).into_owned());
+
+    if ct == content_type::CLEAR_CONVERSATION {
+        if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail) {
+            if !tips.conversation_id.is_empty() {
+                let _ = db.clear_conversation_messages(&tips.conversation_id);
+            }
+        }
+        let _ = event_tx.send(SdkEvent::Notification {
+            content_type: ct,
+            detail,
+        });
+        return;
+    }
+
+    if (1201..=1210).contains(&ct) {
+        if let Some(client) = http.cloned() {
+            let db_clone = Arc::clone(db);
+            let uid = self_user_id.to_string();
+            tokio::spawn(async move {
+                if let Err(e) = sync_friends_and_blacks(&client, &db_clone, &uid).await {
+                    eprintln!("sync_friends_and_blacks on notification({ct}) failed: {e}");
+                }
+            });
+        }
+        let _ = event_tx.send(SdkEvent::FriendChanged {
+            content_type: ct,
+            detail,
+        });
+        return;
+    }
+
+    if (1501..=1520).contains(&ct) {
+        if let Some(client) = http.cloned() {
+            let db_clone = Arc::clone(db);
+            let uid = self_user_id.to_string();
+            tokio::spawn(async move {
+                if let Err(e) = sync_groups_cache(&client, &db_clone, &uid).await {
+                    eprintln!("sync_groups_cache on notification({ct}) failed: {e}");
+                }
+            });
+        }
+        let _ = event_tx.send(SdkEvent::GroupChanged {
+            content_type: ct,
+            detail,
+        });
+        return;
+    }
+
+    let _ = event_tx.send(SdkEvent::Notification {
+        content_type: ct,
+        detail,
+    });
 }
