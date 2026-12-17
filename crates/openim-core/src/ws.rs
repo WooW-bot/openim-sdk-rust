@@ -95,16 +95,32 @@ pub struct GeneralWsReq {
     pub data: String, // Base64 编码后的 Protobuf 字节
 }
 
+fn null_to_empty_string<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// 通用 WebSocket 响应信封（JSON 模式）
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeneralWsResp {
+    #[serde(default)]
     pub req_identifier: i32,
+    #[serde(default)]
     pub err_code: i32,
+    #[serde(default, deserialize_with = "null_to_empty_string")]
     pub err_msg: String,
+    #[serde(default, deserialize_with = "null_to_empty_string")]
     pub msg_incr: String,
-    #[serde(rename = "operationID")]
+    #[serde(
+        rename = "operationID",
+        default,
+        deserialize_with = "null_to_empty_string"
+    )]
     pub operation_id: String,
+    #[serde(default, deserialize_with = "null_to_empty_string")]
     pub data: String,
 }
 
@@ -824,6 +840,24 @@ fn handle_binary_msg(
                         );
                     }
                 }
+                for (conv_id, pull) in &push.notification_msgs {
+                    if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
+                        let cur = db.get_conv_seq(conv_id).unwrap_or(0);
+                        if max_seq > cur {
+                            let _ = db.upsert_conv_seq(conv_id, max_seq);
+                        }
+                    }
+                    for m in &pull.msgs {
+                        println!(
+                            "PushNotify [conv={conv_id} seq={} ct={}] from={} content={}",
+                            m.seq,
+                            m.content_type,
+                            m.send_id,
+                            String::from_utf8_lossy(&m.content)
+                        );
+                        handle_notification_msg(db, m, event_tx, self_user_id, http);
+                    }
+                }
             }
             Err(e) => eprintln!("decode PushMessages failed: {e}"),
         },
@@ -907,16 +941,27 @@ fn handle_revoke_notification(
         revoker_user_id: String,
     }
 
-    if let Ok(wrapper) = serde_json::from_slice::<NotifyWrapper>(&m.content) {
-        if let Ok(tips) = serde_json::from_str::<RevokeTips>(&wrapper.detail) {
-            let _ = db.mark_message_revoked(&tips.conversation_id, tips.seq, &tips.revoker_user_id);
-            if let Some(tx) = event_tx {
-                let _ = tx.send(SdkEvent::MsgRevoked {
-                    conversation_id: tips.conversation_id,
-                    seq: tips.seq,
-                });
+    match serde_json::from_slice::<NotifyWrapper>(&m.content) {
+        Ok(wrapper) => match serde_json::from_str::<RevokeTips>(&wrapper.detail) {
+            Ok(tips) => {
+                let _ = db.mark_message_revoked(
+                    &tips.conversation_id,
+                    tips.seq,
+                    &tips.revoker_user_id,
+                );
+                if let Some(tx) = event_tx {
+                    let _ = tx.send(SdkEvent::MsgRevoked {
+                        conversation_id: tips.conversation_id,
+                        seq: tips.seq,
+                    });
+                }
             }
-        }
+            Err(e) => eprintln!("parse RevokeTips failed: {e}, detail={}", wrapper.detail),
+        },
+        Err(e) => eprintln!(
+            "parse Revoke NotifyWrapper failed: {e}, content={}",
+            String::from_utf8_lossy(&m.content)
+        ),
     }
 }
 
@@ -1414,5 +1459,79 @@ mod tests {
         let should_stop = handle_binary_msg(err_frame, &pending, &db, &tx, "u1", None);
         assert!(should_stop);
         assert!(matches!(rx.try_recv().unwrap(), SdkEvent::UserTokenExpired));
+    }
+
+    #[test]
+    fn push_notification_msgs_handles_revoke() {
+        use openim_protocol::openim::sdkws::PullMsgs;
+
+        let db = Arc::new(LocalDb::open(":memory:").unwrap());
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, mut rx) = broadcast::channel::<SdkEvent>(8);
+
+        db.save_messages(
+            "sg_1602698498",
+            &[MsgData {
+                send_id: "1680356923".into(),
+                seq: 8,
+                content_type: 101,
+                content: br#"{"content":"456"}"#.to_vec(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+
+        let mut push = PushMessages::default();
+        push.notification_msgs.insert(
+            "n_8214060752".into(),
+            PullMsgs {
+                msgs: vec![MsgData {
+                    content_type: content_type::REVOKE_NOTIFICATION,
+                    seq: 1,
+                    content: br#"{"detail":"{\"conversationID\":\"sg_1602698498\",\"seq\":8,\"revokerUserID\":\"1680356923\"}"}"#.to_vec(),
+                    ..Default::default()
+                }],
+                is_end: true,
+                end_seq: 1,
+            },
+        );
+        let frame = serde_json::json!({
+            "reqIdentifier": 2001,
+            "errCode": 0,
+            "errMsg": "",
+            "msgIncr": "push1",
+            "operationID": "op1",
+            "data": STANDARD.encode(push.encode_to_vec()),
+        });
+        let should_stop = handle_binary_msg(
+            frame.to_string().as_bytes(),
+            &pending,
+            &db,
+            &tx,
+            "8214060752",
+            None,
+        );
+        assert!(!should_stop);
+        assert_eq!(
+            db.get_message_by_seq("sg_1602698498", 8)
+                .unwrap()
+                .unwrap()
+                .content_type,
+            2101
+        );
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::MsgRevoked { seq: 8, .. }
+        ));
+    }
+
+    #[test]
+    fn general_ws_resp_handles_null_strings() {
+        let json = br#"{"reqIdentifier":1003,"errCode":0,"errMsg":null,"msgIncr":"1","operationID":null,"data":null}"#;
+        let resp: GeneralWsResp = serde_json::from_slice(json).unwrap();
+        assert_eq!(resp.req_identifier, 1003);
+        assert_eq!(resp.err_msg, "");
+        assert_eq!(resp.operation_id, "");
+        assert_eq!(resp.data, "");
     }
 }

@@ -614,6 +614,18 @@ Future<List<FfiGroupMember>> getLocalGroupMemberList({
   required String groupId,
 }) => RustLib.instance.api.crateApiGetLocalGroupMemberList(groupId: groupId);
 
+/// 74. 增量同步指定群组的群成员到本地缓存
+Future<void> syncGroupMembers({required String groupId}) =>
+    RustLib.instance.api.crateApiSyncGroupMembers(groupId: groupId);
+
+/// 75. 从本地缓存读取收到的好友申请列表（离线可用）
+Future<List<FfiFriendApplication>> getLocalRecvFriendApplicationList() =>
+    RustLib.instance.api.crateApiGetLocalRecvFriendApplicationList();
+
+/// 76. 从本地缓存读取收到的进群申请列表（离线可用）
+Future<List<FfiGroupApplication>> getLocalRecvGroupApplicationList() =>
+    RustLib.instance.api.crateApiGetLocalRecvGroupApplicationList();
+
 /// 暴露给 Flutter 的黑名单用户信息
 class FfiBlackInfo {
   final String userId;

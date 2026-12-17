@@ -532,11 +532,59 @@ impl OpenimHttpClient {
         self.post_empty("/msg/clear_conversation_msg", &body).await
     }
 
+    /// 从 conversation_id 推导单聊 peer userID 或群聊 groupID
+    fn extract_conv_targets(
+        self_user_id: &str,
+        conversation_id: &str,
+        conversation_type: i32,
+    ) -> (String, String) {
+        if conversation_type == 1 {
+            if let Some(rest) = conversation_id.strip_prefix("si_") {
+                let parts: Vec<&str> = rest.split('_').collect();
+                if parts.len() == 2 {
+                    let peer = if parts[0] == self_user_id {
+                        parts[1]
+                    } else {
+                        parts[0]
+                    };
+                    return (peer.to_string(), String::new());
+                }
+            }
+            (String::new(), String::new())
+        } else {
+            let gid = conversation_id
+                .strip_prefix("sg_")
+                .or_else(|| conversation_id.strip_prefix("g_"))
+                .unwrap_or("")
+                .to_string();
+            (String::new(), gid)
+        }
+    }
+
     /// 更新服务端会话属性（置顶 / 免打扰）
-    async fn set_conversations(&self, user_id: &str, conversation: serde_json::Value) -> Result<()> {
+    async fn set_conversations(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        conversation_type: i32,
+        mut conversation: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<()> {
+        let (peer_user_id, group_id) =
+            Self::extract_conv_targets(user_id, conversation_id, conversation_type);
+        conversation.insert("conversationID".into(), serde_json::json!(conversation_id));
+        conversation.insert(
+            "conversationType".into(),
+            serde_json::json!(conversation_type),
+        );
+        if !peer_user_id.is_empty() {
+            conversation.insert("userID".into(), serde_json::json!(peer_user_id));
+        }
+        if !group_id.is_empty() {
+            conversation.insert("groupID".into(), serde_json::json!(group_id));
+        }
         let body = serde_json::json!({
             "userIDs": [user_id],
-            "conversation": conversation,
+            "conversation": serde_json::Value::Object(conversation),
         });
         self.post_empty("/conversation/set_conversations", &body)
             .await
@@ -550,12 +598,10 @@ impl OpenimHttpClient {
         conversation_type: i32,
         is_pinned: bool,
     ) -> Result<()> {
-        let conv = serde_json::json!({
-            "conversationID": conversation_id,
-            "conversationType": conversation_type,
-            "isPinned": is_pinned,
-        });
-        self.set_conversations(user_id, conv).await
+        let mut conv = serde_json::Map::new();
+        conv.insert("isPinned".into(), serde_json::json!(is_pinned));
+        self.set_conversations(user_id, conversation_id, conversation_type, conv)
+            .await
     }
 
     /// 设置会话免打扰（/conversation/set_conversations）
@@ -566,12 +612,10 @@ impl OpenimHttpClient {
         conversation_type: i32,
         recv_msg_opt: i32,
     ) -> Result<()> {
-        let conv = serde_json::json!({
-            "conversationID": conversation_id,
-            "conversationType": conversation_type,
-            "recvMsgOpt": recv_msg_opt,
-        });
-        self.set_conversations(user_id, conv).await
+        let mut conv = serde_json::Map::new();
+        conv.insert("recvMsgOpt".into(), serde_json::json!(recv_msg_opt));
+        self.set_conversations(user_id, conversation_id, conversation_type, conv)
+            .await
     }
 
     /// 发送好友申请（/friend/add_friend）

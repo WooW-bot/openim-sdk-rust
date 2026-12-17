@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'src/rust/api.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -108,6 +111,8 @@ class _ConversationListPageState extends State<ConversationListPage> {
   List<FfiConversation> _convs = [];
   String _status = '未连接';
   bool _loggedIn = false;
+  String _selfUserId = '';
+  int _globalRecvMsgOpt = 0;
 
   Future<void> _refreshConversations() async {
     final list = await listConversations();
@@ -119,14 +124,66 @@ class _ConversationListPageState extends State<ConversationListPage> {
     }
   }
 
-  Future<void> _loginAndSync() async {
+  Future<void> _refreshGlobalOpt() async {
     try {
+      final profile = await getSelfUserInfo();
+      if (mounted) {
+        setState(() => _globalRecvMsgOpt = profile.globalRecvMsgOpt);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loginAndSync() async {
+    final uidCtrl = TextEditingController(text: '8214060752');
+    final apiCtrl = TextEditingController(text: 'http://127.0.0.1:10002');
+    final wsCtrl = TextEditingController(text: 'ws://127.0.0.1:10001');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('登录 OpenIM'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: uidCtrl,
+              decoration: const InputDecoration(labelText: 'userID'),
+            ),
+            TextField(
+              controller: apiCtrl,
+              decoration: const InputDecoration(labelText: 'API 地址'),
+            ),
+            TextField(
+              controller: wsCtrl,
+              decoration: const InputDecoration(labelText: 'WS 地址'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('登录'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final uid = uidCtrl.text.trim();
+    if (uid.isEmpty) return;
+
+    try {
+      final dbPath = '${Directory.systemTemp.path}/openim_$uid.db';
       await loginAndConnect(
-        apiAddr: 'http://127.0.0.1:10002',
-        wsAddr: 'ws://127.0.0.1:10001',
-        userId: '8214060752',
-        dbPath: '/tmp/openim_flutter_test.db',
+        apiAddr: apiCtrl.text.trim(),
+        wsAddr: wsCtrl.text.trim(),
+        userId: uid,
+        dbPath: dbPath,
       );
+      _selfUserId = uid;
+      await _refreshGlobalOpt();
       listenEvents().listen((ev) async {
         if (ev is FfiEvent_Connected) {
           if (mounted) setState(() => _status = '已连接');
@@ -140,8 +197,24 @@ class _ConversationListPageState extends State<ConversationListPage> {
             });
             showSnack(context, '账号已在其他设备登录，当前已被踢下线');
           }
-        } else if (ev is FfiEvent_NewMessage ||
-            ev is FfiEvent_MsgRevoked ||
+        } else if (ev is FfiEvent_NewMessage) {
+          await _refreshConversations();
+          if (ev.msg.sendId != _selfUserId &&
+              ev.msg.contentType < 1000 &&
+              _globalRecvMsgOpt == 0) {
+            final idx = _convs.indexWhere(
+              (c) => c.conversationId == ev.msg.conversationId,
+            );
+            final convOpt = idx >= 0 ? _convs[idx].recvMsgOpt : 0;
+            if (convOpt == 0 && mounted) {
+              SystemSound.play(SystemSoundType.alert);
+              showSnack(
+                context,
+                '新消息 [${ev.msg.sendId}]: ${formatMsgPreview(ev.msg.contentType, ev.msg.content)}',
+              );
+            }
+          }
+        } else if (ev is FfiEvent_MsgRevoked ||
             ev is FfiEvent_Notification) {
           await _refreshConversations();
         }
@@ -198,12 +271,16 @@ class _ConversationListPageState extends State<ConversationListPage> {
               title: Text(c.isPinned ? '取消置顶' : '置顶会话'),
               onTap: () async {
                 Navigator.pop(ctx);
-                await setConversationPinned(
-                  conversationId: c.conversationId,
-                  conversationType: c.conversationType,
-                  isPinned: !c.isPinned,
-                );
-                await _refreshConversations();
+                try {
+                  await setConversationPinned(
+                    conversationId: c.conversationId,
+                    conversationType: c.conversationType,
+                    isPinned: !c.isPinned,
+                  );
+                  await _refreshConversations();
+                } catch (e) {
+                  if (mounted) showSnack(context, '置顶失败: $e');
+                }
               },
             ),
             ListTile(
@@ -215,12 +292,16 @@ class _ConversationListPageState extends State<ConversationListPage> {
               title: Text(c.recvMsgOpt == 0 ? '开启免打扰' : '关闭免打扰'),
               onTap: () async {
                 Navigator.pop(ctx);
-                await setConversationRecvMsgOpt(
-                  conversationId: c.conversationId,
-                  conversationType: c.conversationType,
-                  recvMsgOpt: c.recvMsgOpt == 0 ? 1 : 0,
-                );
-                await _refreshConversations();
+                try {
+                  await setConversationRecvMsgOpt(
+                    conversationId: c.conversationId,
+                    conversationType: c.conversationType,
+                    recvMsgOpt: c.recvMsgOpt == 0 ? 2 : 0,
+                  );
+                  await _refreshConversations();
+                } catch (e) {
+                  if (mounted) showSnack(context, '设置免打扰失败: $e');
+                }
               },
             ),
             ListTile(
@@ -264,10 +345,13 @@ class _ConversationListPageState extends State<ConversationListPage> {
             IconButton(
               tooltip: '个人资料',
               icon: const Icon(Icons.person),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const ProfilePage()),
-              ),
+              onPressed: () async {
+                await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const ProfilePage()),
+                );
+                await _refreshGlobalOpt();
+              },
             ),
             TextButton(onPressed: _logout, child: const Text('登出')),
           ] else
@@ -561,12 +645,13 @@ class _ChatPageState extends State<ChatPage> {
   final _ctrl = TextEditingController();
   List<FfiMessage> _msgs = [];
   FfiMessage? _quotingMsg;
+  StreamSubscription<FfiEvent>? _sub;
 
   @override
   void initState() {
     super.initState();
     _load();
-    listenEvents().listen((ev) {
+    _sub = listenEvents().listen((ev) {
       if (ev is FfiEvent_NewMessage &&
           ev.msg.conversationId == widget.conversationId) {
         if (mounted) setState(() => _msgs.insert(0, ev.msg));
@@ -575,6 +660,13 @@ class _ChatPageState extends State<ChatPage> {
         _load();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _ctrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -605,28 +697,33 @@ class _ChatPageState extends State<ChatPage> {
     if (text.isEmpty) return;
     _ctrl.clear();
 
-    if (_quotingMsg != null) {
-      final q = _quotingMsg!;
-      setState(() => _quotingMsg = null);
-      await sendQuote(
-        conversationType: widget.conversationType,
-        targetId: widget.peerId,
-        conversationId: widget.conversationId,
-        quotedSeq: q.seq,
-        text: text,
-      );
-    } else if (widget.conversationType == 3) {
-      await sendGroupText(groupId: widget.peerId, text: text);
-    } else {
-      await sendText(recvId: widget.peerId, text: text);
+    try {
+      if (_quotingMsg != null) {
+        final q = _quotingMsg!;
+        setState(() => _quotingMsg = null);
+        await sendQuote(
+          conversationType: widget.conversationType,
+          targetId: widget.peerId,
+          conversationId: widget.conversationId,
+          quotedSeq: q.seq,
+          text: text,
+        );
+      } else if (widget.conversationType == 3) {
+        await sendGroupText(groupId: widget.peerId, text: text);
+      } else {
+        await sendText(recvId: widget.peerId, text: text);
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) showSnack(context, '发送失败: $e');
     }
-    await _load();
   }
 
   Future<void> _sendImage() async {
     const typeGroup = XTypeGroup(
       label: 'images',
       extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+      uniformTypeIdentifiers: ['public.image'],
     );
     final file = await openFile(acceptedTypeGroups: [typeGroup]);
     if (file == null) return;
@@ -1146,7 +1243,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     title: const Text('全局消息免打扰'),
                     value: p.globalRecvMsgOpt != 0,
                     onChanged: (v) async {
-                      await setGlobalRecvMsgOpt(opt: v ? 1 : 0);
+                      await setGlobalRecvMsgOpt(opt: v ? 2 : 0);
                       await _load();
                     },
                   ),

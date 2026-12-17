@@ -535,7 +535,7 @@ impl LocalDb {
         Ok(list)
     }
 
-    /// 将本地指定消息标记为已撤回（content_type = 2101）
+    /// 将本地指定消息标记为已撤回（content_type = 2101），若为会话最新消息则同步更新会话摘要
     pub fn mark_message_revoked(
         &self,
         conversation_id: &str,
@@ -550,6 +550,23 @@ impl LocalDb {
              WHERE conversation_id = ?1 AND seq = ?2",
             params![conversation_id, seq, content],
         )?;
+
+        let latest_seq: Option<i64> = conn
+            .query_row(
+                "SELECT MAX(seq) FROM local_messages WHERE conversation_id = ?1",
+                params![conversation_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if latest_seq == Some(seq) {
+            conn.execute(
+                "UPDATE local_conversations
+                 SET latest_msg = ?2, latest_msg_content_type = 2101
+                 WHERE conversation_id = ?1",
+                params![conversation_id, content],
+            )?;
+        }
         Ok(())
     }
 
@@ -1185,11 +1202,35 @@ mod tests {
         assert_eq!(older[0].seq, 2);
         assert_eq!(older[1].seq, 1);
 
-        // 单条查询与撤回
+        // 单条查询与撤回（并验证会话最新消息摘要同步变为 2101）
+        db.upsert_conversation(
+            &StoredConversation {
+                conversation_id: "c1".into(),
+                conversation_type: 1,
+                peer_id: "u2".into(),
+                latest_msg: r#"{"content":"bye"}"#.into(),
+                latest_msg_content_type: 101,
+                latest_msg_send_time: 4000,
+                ..Default::default()
+            },
+            0,
+        )
+        .unwrap();
         assert!(db.get_message_by_seq("c1", 2).unwrap().is_some());
         db.mark_message_revoked("c1", 2, "u2").unwrap();
         let revoked = db.get_message_by_seq("c1", 2).unwrap().unwrap();
         assert_eq!(revoked.content_type, 2101);
+        // 撤回非最新消息（seq=2 < max=4），会话摘要保持不变
+        assert_eq!(
+            db.list_conversations().unwrap()[0].latest_msg_content_type,
+            101
+        );
+        // 撤回最新消息（seq=4），会话摘要应同步更新为 2101
+        db.mark_message_revoked("c1", 4, "u2").unwrap();
+        assert_eq!(
+            db.list_conversations().unwrap()[0].latest_msg_content_type,
+            2101
+        );
 
         // 关键词搜索（指定会话与全局）
         let hits = db.search_messages(Some("c1"), "rust", 10).unwrap();
