@@ -15,7 +15,7 @@ use openim_core::message::{
 };
 use openim_core::ws::{
     LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
-    sync_group_members_cache,
+    sync_conversations_cache, sync_group_members_cache,
 };
 use std::collections::HashMap;
 use tokio::sync::RwLock;
@@ -25,6 +25,10 @@ struct SdkState {
     db: Option<Arc<LocalDb>>,
     http: Option<OpenimHttpClient>,
     user_id: Option<String>,
+    api_addr: Option<String>,
+    ws_addr: Option<String>,
+    db_path: Option<String>,
+    platform_id: i32,
     login_status: LoginStatus,
 }
 
@@ -37,6 +41,10 @@ fn state() -> &'static RwLock<SdkState> {
             db: None,
             http: None,
             user_id: None,
+            api_addr: None,
+            ws_addr: None,
+            db_path: None,
+            platform_id: 7,
             login_status: LoginStatus::Logout,
         })
     })
@@ -81,6 +89,8 @@ pub struct FfiConversation {
     pub recv_msg_opt: i32,
     pub draft_text: String,
     pub draft_text_time: i64,
+    pub is_private_chat: bool,
+    pub burn_duration: i32,
 }
 
 pub struct FfiFriend {
@@ -245,6 +255,8 @@ impl From<StoredConversation> for FfiConversation {
             recv_msg_opt: c.recv_msg_opt,
             draft_text: c.draft_text,
             draft_text_time: c.draft_text_time,
+            is_private_chat: c.is_private_chat,
+            burn_duration: c.burn_duration,
         }
     }
 }
@@ -362,6 +374,10 @@ pub async fn login_with_token(
             guard.db = Some(db);
             guard.http = Some(http);
             guard.user_id = Some(user_id);
+            guard.api_addr = Some(api_addr);
+            guard.ws_addr = Some(ws_addr);
+            guard.db_path = Some(db_path);
+            guard.platform_id = platform_id;
             guard.login_status = LoginStatus::Logged;
             Ok(())
         }
@@ -1637,4 +1653,125 @@ pub async fn get_local_recv_group_application_list() -> Result<Vec<FfiGroupAppli
             handle_time: r.handle_time,
         })
         .collect())
+}
+
+/// 77. 隐藏本地会话（不删除消息，新消息到达时自动恢复显示）
+pub async fn hide_conversation(conversation_id: String) -> Result<()> {
+    let db = get_db().await?;
+    db.hide_conversation(&conversation_id)
+}
+
+/// 78. 彻底删除本地会话及其消息
+pub async fn delete_conversation(conversation_id: String) -> Result<()> {
+    let db = get_db().await?;
+    db.delete_conversation(&conversation_id)
+}
+
+/// 79. 设置会话阅后即焚状态与焚毁时长（秒）
+pub async fn set_conversation_private_chat(
+    conversation_id: String,
+    conversation_type: i32,
+    is_private: bool,
+    burn_duration: i32,
+) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    http.set_conversation_private_chat(
+        &user_id,
+        &conversation_id,
+        conversation_type,
+        is_private,
+        burn_duration,
+    )
+    .await?;
+    db.set_conversation_private_chat(&conversation_id, is_private, burn_duration)
+}
+
+/// 80. 获取本地所有可见且未免打扰会话的总未读数
+pub async fn get_total_unread_msg_count() -> Result<i64> {
+    let db = get_db().await?;
+    db.get_total_unread_msg_count()
+}
+
+/// 81. 同步服务端会话配置到本地
+pub async fn sync_conversations() -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let db = get_db().await?;
+    sync_conversations_cache(&http, &db, &user_id).await
+}
+
+/// 82. 校验指定 userID 列表中哪些是有效好友（排除黑名单）
+pub async fn check_friend(user_ids: Vec<String>) -> Result<Vec<String>> {
+    let db = get_db().await?;
+    let friends: std::collections::HashSet<String> = db
+        .list_friends()?
+        .into_iter()
+        .map(|f| f.user_id)
+        .collect();
+    let blacks: std::collections::HashSet<String> = db
+        .list_blacks()?
+        .into_iter()
+        .map(|b| b.user_id)
+        .collect();
+    Ok(user_ids
+        .into_iter()
+        .filter(|uid| friends.contains(uid) && !blacks.contains(uid))
+        .collect())
+}
+
+/// 83. 查询指定好友列表详情
+pub async fn get_designated_friends_info(user_ids: Vec<String>) -> Result<Vec<FfiFriend>> {
+    let (http, user_id) = get_http_and_user().await?;
+    let list = http.get_designated_friends(&user_id, &user_ids).await?;
+    Ok(list
+        .into_iter()
+        .map(|f| FfiFriend {
+            user_id: f.friend_user.user_id,
+            nickname: f.friend_user.nickname,
+            face_url: f.friend_user.face_url,
+            remark: f.remark,
+        })
+        .collect())
+}
+
+/// 84. 批量获取指定群组详情
+pub async fn get_groups_info(group_ids: Vec<String>) -> Result<Vec<FfiGroup>> {
+    let (http, _) = get_http_and_user().await?;
+    let list = http.get_groups_info(&group_ids).await?;
+    Ok(list.into_iter().map(FfiGroup::from).collect())
+}
+
+/// 85. 批量获取指定群成员详情
+pub async fn get_group_members_info(
+    group_id: String,
+    user_ids: Vec<String>,
+) -> Result<Vec<FfiGroupMember>> {
+    let (http, _) = get_http_and_user().await?;
+    let list = http.get_group_members_info(&group_id, &user_ids).await?;
+    Ok(list.into_iter().map(FfiGroupMember::from).collect())
+}
+
+/// 86. 使用新 Token 无缝重连（用于收到 UserTokenExpired 后刷新恢复）
+pub async fn update_token_and_reconnect(new_token: String) -> Result<()> {
+    let (api_addr, ws_addr, user_id, platform_id, db_path) = {
+        let guard = state().read().await;
+        let api_addr = guard
+            .api_addr
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("missing previous session config"))?;
+        let ws_addr = guard
+            .ws_addr
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("missing previous session config"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let db_path = guard
+            .db_path
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("missing db_path"))?;
+        (api_addr, ws_addr, user_id, guard.platform_id, db_path)
+    };
+    login_with_token(api_addr, ws_addr, user_id, new_token, platform_id, db_path).await
 }

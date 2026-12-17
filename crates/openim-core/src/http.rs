@@ -1095,6 +1095,107 @@ impl OpenimHttpClient {
             .pop()
             .ok_or_else(|| anyhow::anyhow!("empty respList for group {group_id}"))
     }
+
+    /// 获取服务端全部会话配置（/conversation/get_all_conversations）
+    pub async fn get_all_conversations(
+        &self,
+        owner_user_id: &str,
+    ) -> Result<Vec<ServerConversation>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            conversations: Option<Vec<ServerConversation>>,
+        }
+
+        let res: Resp = self
+            .post(
+                "/conversation/get_all_conversations",
+                &serde_json::json!({ "ownerUserID": owner_user_id }),
+            )
+            .await?;
+        Ok(res.conversations.unwrap_or_default())
+    }
+
+    /// 设置会话阅后即焚状态与时长（/conversation/set_conversations）
+    pub async fn set_conversation_private_chat(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        conversation_type: i32,
+        is_private: bool,
+        burn_duration: i32,
+    ) -> Result<()> {
+        let mut conv = serde_json::Map::new();
+        conv.insert("isPrivateChat".into(), serde_json::json!(is_private));
+        conv.insert("burnDuration".into(), serde_json::json!(burn_duration));
+        self.set_conversations(user_id, conversation_id, conversation_type, conv)
+            .await
+    }
+
+    /// 查询指定好友资料（/friend/get_designated_friends）
+    pub async fn get_designated_friends(
+        &self,
+        owner_user_id: &str,
+        friend_user_ids: &[String],
+    ) -> Result<Vec<FriendProfile>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            friends_info: Option<Vec<FriendProfile>>,
+        }
+
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "friendUserIDs": friend_user_ids,
+        });
+        let res: Resp = self.post("/friend/get_designated_friends", &body).await?;
+        Ok(res.friends_info.unwrap_or_default())
+    }
+
+    /// 查询指定群成员信息（/group/get_group_members_info）
+    pub async fn get_group_members_info(
+        &self,
+        group_id: &str,
+        user_ids: &[String],
+    ) -> Result<Vec<GroupMemberProfile>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Resp {
+            #[serde(default)]
+            members: Option<Vec<GroupMemberProfile>>,
+        }
+
+        let body = serde_json::json!({
+            "groupID": group_id,
+            "userIDs": user_ids,
+        });
+        let res: Resp = self.post("/group/get_group_members_info", &body).await?;
+        Ok(res.members.unwrap_or_default())
+    }
+}
+
+/// 服务端会话配置项
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerConversation {
+    #[serde(rename = "conversationID", default)]
+    pub conversation_id: String,
+    #[serde(default)]
+    pub conversation_type: i32,
+    #[serde(rename = "userID", default)]
+    pub user_id: String,
+    #[serde(rename = "groupID", default)]
+    pub group_id: String,
+    #[serde(default)]
+    pub recv_msg_opt: i32,
+    #[serde(default)]
+    pub is_pinned: bool,
+    #[serde(default)]
+    pub is_private_chat: bool,
+    #[serde(default)]
+    pub burn_duration: i32,
 }
 
 /// 群成员增量同步响应

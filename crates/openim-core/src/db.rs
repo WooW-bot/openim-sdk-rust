@@ -35,6 +35,8 @@ pub struct StoredConversation {
     pub recv_msg_opt: i32, // 0 = 正常接收, 1 = 接收但不提醒, 2 = 屏蔽
     pub draft_text: String,
     pub draft_text_time: i64,
+    pub is_private_chat: bool,
+    pub burn_duration: i32,
 }
 
 /// 本地缓存的好友结构
@@ -148,7 +150,10 @@ impl LocalDb {
                 is_pinned INTEGER NOT NULL DEFAULT 0,
                 recv_msg_opt INTEGER NOT NULL DEFAULT 0,
                 draft_text TEXT NOT NULL DEFAULT '',
-                draft_text_time INTEGER NOT NULL DEFAULT 0
+                draft_text_time INTEGER NOT NULL DEFAULT 0,
+                is_hidden INTEGER NOT NULL DEFAULT 0,
+                is_private_chat INTEGER NOT NULL DEFAULT 0,
+                burn_duration INTEGER NOT NULL DEFAULT 30
             );
             CREATE TABLE IF NOT EXISTS local_friends (
                 user_id TEXT PRIMARY KEY,
@@ -235,6 +240,18 @@ impl LocalDb {
             "ALTER TABLE local_conversations ADD COLUMN draft_text_time INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN is_private_chat INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN burn_duration INTEGER NOT NULL DEFAULT 30",
+            [],
+        );
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -255,7 +272,8 @@ impl LocalDb {
                  WHEN excluded.latest_msg_send_time >= local_conversations.latest_msg_send_time
                  THEN excluded.latest_msg_content_type ELSE local_conversations.latest_msg_content_type END,
                latest_msg_send_time = MAX(local_conversations.latest_msg_send_time, excluded.latest_msg_send_time),
-               unread_count = local_conversations.unread_count + excluded.unread_count",
+               unread_count = local_conversations.unread_count + excluded.unread_count,
+               is_hidden = 0",
             params![
                 conv.conversation_id,
                 conv.conversation_type,
@@ -275,8 +293,10 @@ impl LocalDb {
         let mut stmt = conn.prepare(
             "SELECT conversation_id, conversation_type, peer_id, latest_msg,
                     latest_msg_content_type, latest_msg_send_time, unread_count,
-                    is_pinned, recv_msg_opt, draft_text, draft_text_time
+                    is_pinned, recv_msg_opt, draft_text, draft_text_time,
+                    is_private_chat, burn_duration
              FROM local_conversations
+             WHERE is_hidden = 0
              ORDER BY is_pinned DESC, latest_msg_send_time DESC",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -292,6 +312,8 @@ impl LocalDb {
                 recv_msg_opt: row.get(8)?,
                 draft_text: row.get(9)?,
                 draft_text_time: row.get(10)?,
+                is_private_chat: row.get::<_, i64>(11)? != 0,
+                burn_duration: row.get(12)?,
             })
         })?;
         let mut list = Vec::new();
@@ -1070,6 +1092,91 @@ impl LocalDb {
         Ok(())
     }
 
+    /// 隐藏本地会话（不删除消息，新消息到达时自动重新显示）
+    pub fn hide_conversation(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET is_hidden = 1, unread_count = 0 WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
+    }
+
+    /// 彻底删除本地会话及其消息
+    pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM local_conversations WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        conn.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
+    }
+
+    /// 设置阅后即焚状态与焚毁时长（秒）
+    pub fn set_conversation_private_chat(
+        &self,
+        conversation_id: &str,
+        is_private: bool,
+        burn_duration: i32,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET is_private_chat = ?2, burn_duration = ?3 WHERE conversation_id = ?1",
+            params![conversation_id, if is_private { 1 } else { 0 }, burn_duration],
+        )?;
+        Ok(())
+    }
+
+    /// 获取本地所有可见会话的总未读数
+    pub fn get_total_unread_msg_count(&self) -> Result<i64> {
+        let conn = self.conn.lock().unwrap();
+        let total: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(unread_count), 0) FROM local_conversations WHERE is_hidden = 0 AND recv_msg_opt = 0",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(total)
+    }
+
+    /// 同步服务端会话属性到本地（不存在时插入空摘要会话）
+    pub fn sync_conversation_settings(
+        &self,
+        conversation_id: &str,
+        conversation_type: i32,
+        peer_id: &str,
+        is_pinned: bool,
+        recv_msg_opt: i32,
+        is_private_chat: bool,
+        burn_duration: i32,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_conversations
+             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type,
+              latest_msg_send_time, unread_count, is_pinned, recv_msg_opt, is_private_chat, burn_duration)
+             VALUES (?1, ?2, ?3, '', 0, 0, 0, ?4, ?5, ?6, ?7)
+             ON CONFLICT(conversation_id) DO UPDATE SET
+               is_pinned = excluded.is_pinned,
+               recv_msg_opt = excluded.recv_msg_opt,
+               is_private_chat = excluded.is_private_chat,
+               burn_duration = excluded.burn_duration",
+            params![
+                conversation_id,
+                conversation_type,
+                peer_id,
+                if is_pinned { 1 } else { 0 },
+                recv_msg_opt,
+                if is_private_chat { 1 } else { 0 },
+                burn_duration,
+            ],
+        )?;
+        Ok(())
+    }
+
     /// 查询本地缓存的进群申请列表
     pub fn list_group_requests(&self) -> Result<Vec<StoredGroupRequest>> {
         let conn = self.conn.lock().unwrap();
@@ -1431,5 +1538,54 @@ mod tests {
         let g_reqs = db.list_group_requests().unwrap();
         assert_eq!(g_reqs.len(), 1);
         assert_eq!(g_reqs[0].user_id, "u3");
+    }
+
+    #[test]
+    fn hide_delete_private_and_total_unread() {
+        let db = LocalDb::open(":memory:").unwrap();
+        db.upsert_conversation(
+            &StoredConversation {
+                conversation_id: "c1".into(),
+                conversation_type: 1,
+                peer_id: "u1".into(),
+                latest_msg: "hi".into(),
+                latest_msg_content_type: 101,
+                latest_msg_send_time: 100,
+                ..Default::default()
+            },
+            3,
+        )
+        .unwrap();
+        db.upsert_conversation(
+            &StoredConversation {
+                conversation_id: "c2".into(),
+                conversation_type: 1,
+                peer_id: "u2".into(),
+                latest_msg: "yo".into(),
+                latest_msg_content_type: 101,
+                latest_msg_send_time: 200,
+                ..Default::default()
+            },
+            5,
+        )
+        .unwrap();
+
+        assert_eq!(db.get_total_unread_msg_count().unwrap(), 8);
+
+        // 隐藏 c1 后列表只剩 c2，总未读数只算 c2
+        db.hide_conversation("c1").unwrap();
+        assert_eq!(db.list_conversations().unwrap().len(), 1);
+        assert_eq!(db.get_total_unread_msg_count().unwrap(), 5);
+
+        // 阅后即焚设置
+        db.set_conversation_private_chat("c2", true, 60).unwrap();
+        let c2 = &db.list_conversations().unwrap()[0];
+        assert!(c2.is_private_chat);
+        assert_eq!(c2.burn_duration, 60);
+
+        // 彻底删除 c2
+        db.delete_conversation("c2").unwrap();
+        assert!(db.list_conversations().unwrap().is_empty());
+        assert_eq!(db.get_total_unread_msg_count().unwrap(), 0);
     }
 }

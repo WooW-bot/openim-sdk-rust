@@ -1225,11 +1225,38 @@ pub async fn sync_requests_cache(
     Ok(())
 }
 
-/// 全量刷新好友、黑名单、群组与申请记录本地缓存
+/// 同步服务端会话配置（置顶/免打扰/阅后即焚）到本地 SQLite
+pub async fn sync_conversations_cache(
+    http: &OpenimHttpClient,
+    db: &LocalDb,
+    user_id: &str,
+) -> Result<()> {
+    let convs = http.get_all_conversations(user_id).await?;
+    for c in convs {
+        let peer_id = if c.conversation_type == 1 {
+            c.user_id
+        } else {
+            c.group_id
+        };
+        let _ = db.sync_conversation_settings(
+            &c.conversation_id,
+            c.conversation_type,
+            &peer_id,
+            c.is_pinned,
+            c.recv_msg_opt,
+            c.is_private_chat,
+            c.burn_duration,
+        );
+    }
+    Ok(())
+}
+
+/// 全量刷新好友、黑名单、群组、会话配置与申请记录本地缓存
 pub async fn sync_all_caches(http: &OpenimHttpClient, db: &LocalDb, user_id: &str) -> Result<()> {
     let _ = sync_friends_and_blacks(http, db, user_id).await;
     let _ = sync_groups_cache(http, db, user_id).await;
     let _ = sync_requests_cache(http, db, user_id).await;
+    let _ = sync_conversations_cache(http, db, user_id).await;
     Ok(())
 }
 
@@ -1260,6 +1287,23 @@ fn handle_notification_msg(
     let detail = serde_json::from_slice::<NotifyWrapper>(&m.content)
         .map(|w| w.detail)
         .unwrap_or_else(|_| String::from_utf8_lossy(&m.content).into_owned());
+
+    if ct == content_type::CONVERSATION_CHANGE {
+        if let Some(client) = http.cloned() {
+            let db_clone = Arc::clone(db);
+            let uid = self_user_id.to_string();
+            tokio::spawn(async move {
+                if let Err(e) = sync_conversations_cache(&client, &db_clone, &uid).await {
+                    eprintln!("sync_conversations_cache on notification(1300) failed: {e}");
+                }
+            });
+        }
+        let _ = event_tx.send(SdkEvent::Notification {
+            content_type: ct,
+            detail,
+        });
+        return;
+    }
 
     if ct == content_type::CLEAR_CONVERSATION {
         if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail) {
