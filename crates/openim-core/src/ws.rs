@@ -13,12 +13,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use futures_util::{SinkExt, StreamExt};
 use openim_protocol::openim::sdkws::{
-    GetMaxSeqReq, GetMaxSeqResp, MsgData, PullMessageBySeqsReq, PullMessageBySeqsResp,
-    PushMessages, SeqRange, SubUserOnlineStatus, SubUserOnlineStatusTips, UserSendMsgResp,
+    GetMaxSeqReq, GetMaxSeqResp, MsgData, OfflinePushInfo, PullMessageBySeqsReq,
+    PullMessageBySeqsResp, PushMessages, SeqRange, SetAppBackgroundStatusReq, SubUserOnlineStatus,
+    SubUserOnlineStatusTips, UserSendMsgResp,
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
@@ -81,6 +82,17 @@ pub enum SdkEvent {
     },
 }
 
+/// 离线推送配置参数
+#[derive(Debug, Clone, Default)]
+pub struct OfflinePushParam {
+    pub title: String,
+    pub desc: String,
+    pub ex: String,
+    pub ios_push_sound: String,
+    pub ios_badge_count: bool,
+    pub signal_info: String,
+}
+
 /// 通用 WebSocket 请求信封（JSON 模式）
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,6 +146,8 @@ pub struct WsClient {
     db: Arc<LocalDb>,
     event_tx: broadcast::Sender<SdkEvent>,
     shutdown_tx: watch::Sender<bool>,
+    reconnect_notify: Arc<Notify>,
+    online_statuses: Arc<Mutex<HashMap<String, Vec<i32>>>>,
 }
 
 /// 建立 WebSocket 连接（不绑定 HTTP 同步客户端）
@@ -175,6 +189,11 @@ pub async fn connect_with_http(
     let event_tx_for_read = event_tx.clone();
     let user_id_for_read = user_id.to_string();
     let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let reconnect_notify = Arc::new(Notify::new());
+    let reconnect_for_loop = Arc::clone(&reconnect_notify);
+    let online_statuses: Arc<Mutex<HashMap<String, Vec<i32>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let online_for_read = Arc::clone(&online_statuses);
 
     tokio::spawn(async move {
         let mut backoff = Duration::from_secs(1);
@@ -217,7 +236,7 @@ pub async fn connect_with_http(
                     msg = read.next() => {
                         match msg {
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref()) {
+                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref(), Some(&online_for_read)) {
                                     kicked = true;
                                     break;
                                 }
@@ -266,6 +285,12 @@ pub async fn connect_with_http(
                             break 'outer;
                         }
                     }
+                    // 分支 5：网络切换强制重连信号
+                    _ = reconnect_for_loop.notified() => {
+                        let _ = write.close().await;
+                        backoff = Duration::from_millis(200);
+                        break;
+                    }
                 }
             }
 
@@ -287,6 +312,8 @@ pub async fn connect_with_http(
         db,
         event_tx,
         shutdown_tx,
+        reconnect_notify,
+        online_statuses,
     })
 }
 
@@ -294,6 +321,31 @@ impl WsClient {
     /// 主动关闭长连接并停止后台重连任务（用于 logout）
     pub fn close(&self) {
         let _ = self.shutdown_tx.send(true);
+    }
+
+    /// 网络变化时立即触发重连
+    pub fn reconnect_now(&self) {
+        self.reconnect_notify.notify_one();
+    }
+
+    /// 设置前后台状态（SetBackgroundStatus = 2004）
+    pub async fn set_app_background_status(&self, is_background: bool) -> Result<()> {
+        let req = SetAppBackgroundStatusReq {
+            user_id: self.user_id.clone(),
+            is_background,
+        };
+        let _ = self.send_ws_request(2004, req.encode_to_vec()).await?;
+        Ok(())
+    }
+
+    /// 获取已订阅用户的当前在线状态缓存
+    pub fn get_subscribe_users_status(&self) -> Vec<(String, Vec<i32>)> {
+        self.online_statuses
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect()
     }
 
     pub fn user_id(&self) -> &str {
@@ -356,6 +408,51 @@ impl WsClient {
         }
 
         Ok(STANDARD.decode(&resp.data)?)
+    }
+
+    /// 使用自定义 client_msg_id 与可选离线推送配置发送消息（用于两段式 Create + Send）
+    pub async fn send_raw_msg(
+        &self,
+        session_type: i32,
+        target_id: &str,
+        client_msg_id: &str,
+        ct: i32,
+        content: Vec<u8>,
+        offline_push: Option<OfflinePushParam>,
+    ) -> Result<UserSendMsgResp> {
+        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let msg = MsgData {
+            send_id: self.user_id.clone(),
+            recv_id: if session_type == 1 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
+            group_id: if session_type != 1 {
+                target_id.to_string()
+            } else {
+                String::new()
+            },
+            client_msg_id: client_msg_id.to_string(),
+            sender_platform_id: self.platform as i32,
+            session_type,
+            msg_from: 100,
+            content_type: ct,
+            content,
+            send_time: now_ms,
+            create_time: now_ms,
+            offline_push_info: offline_push.map(|p| OfflinePushInfo {
+                title: p.title,
+                desc: p.desc,
+                ex: p.ex,
+                i_os_push_sound: p.ios_push_sound,
+                i_os_badge_count: p.ios_badge_count,
+                signal_info: p.signal_info,
+            }),
+            ..Default::default()
+        };
+        let pb_bytes = self.send_ws_request(1003, msg.encode_to_vec()).await?;
+        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
     }
 
     /// 构造并发送任意类型的 MsgData（WSSendMsg = 1003）
@@ -639,6 +736,12 @@ impl WsClient {
         if user_ids.is_empty() {
             return Ok(());
         }
+        {
+            let mut map = self.online_statuses.lock().unwrap();
+            for uid in &user_ids {
+                map.remove(uid);
+            }
+        }
         let req = SubUserOnlineStatus {
             subscribe_user_id: Vec::new(),
             unsubscribe_user_id: user_ids,
@@ -758,6 +861,7 @@ fn handle_binary_msg(
     event_tx: &broadcast::Sender<SdkEvent>,
     self_user_id: &str,
     http: Option<&OpenimHttpClient>,
+    online_statuses: Option<&Arc<Mutex<HashMap<String, Vec<i32>>>>>,
 ) -> bool {
     // 1. 解外层 JSON 信封
     let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
@@ -827,10 +931,13 @@ fn handle_binary_msg(
                             conversation_id: conv_id.clone(),
                             seq: m.seq,
                             server_msg_id: m.server_msg_id.clone(),
+                            client_msg_id: m.client_msg_id.clone(),
                             send_id: m.send_id.clone(),
                             content_type: m.content_type,
                             content: String::from_utf8_lossy(&m.content).into_owned(),
                             send_time: m.send_time,
+                            status: 2,
+                            local_ex: String::new(),
                         }));
                         println!(
                             "PushMsg [conv={conv_id} seq={}] from={} content={}",
@@ -868,6 +975,11 @@ fn handle_binary_msg(
         2005 => match SubUserOnlineStatusTips::decode(pb_bytes.as_slice()) {
             Ok(tips) => {
                 for s in tips.subscribers {
+                    if let Some(map) = online_statuses {
+                        map.lock()
+                            .unwrap()
+                            .insert(s.user_id.clone(), s.online_platform_i_ds.clone());
+                    }
                     let _ = event_tx.send(SdkEvent::UserOnlineStatusChanged {
                         user_id: s.user_id,
                         platform_ids: s.online_platform_i_ds,
@@ -1500,7 +1612,7 @@ mod tests {
         let (tx, mut rx) = broadcast::channel::<SdkEvent>(8);
 
         let err_frame = br#"{"reqIdentifier":2001,"errCode":1501,"errMsg":"token expired","msgIncr":"m1","operationID":"op1","data":""}"#;
-        let should_stop = handle_binary_msg(err_frame, &pending, &db, &tx, "u1", None);
+        let should_stop = handle_binary_msg(err_frame, &pending, &db, &tx, "u1", None, None);
         assert!(should_stop);
         assert!(matches!(rx.try_recv().unwrap(), SdkEvent::UserTokenExpired));
     }
@@ -1553,6 +1665,7 @@ mod tests {
             &db,
             &tx,
             "8214060752",
+            None,
             None,
         );
         assert!(!should_stop);

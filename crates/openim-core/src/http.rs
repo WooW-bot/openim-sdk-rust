@@ -1174,6 +1174,69 @@ impl OpenimHttpClient {
         let res: Resp = self.post("/group/get_group_members_info", &body).await?;
         Ok(res.members.unwrap_or_default())
     }
+
+    /// 上报离线推送 Token（/third/fcm_update_token）
+    pub async fn update_fcm_token(
+        &self,
+        platform_id: i32,
+        fcm_token: &str,
+        account: &str,
+        expire_time: i64,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "platformID": platform_id,
+            "fcmToken": fcm_token,
+            "account": account,
+            "expireTime": expire_time,
+        });
+        self.post_empty("/third/fcm_update_token", &body).await
+    }
+
+    /// 批量设置好友置顶状态（/friend/update_friends）
+    pub async fn set_friends_pin(
+        &self,
+        owner_user_id: &str,
+        friend_user_ids: &[String],
+        is_pinned: bool,
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "ownerUserID": owner_user_id,
+            "friendUserIDs": friend_user_ids,
+            "isPinned": is_pinned,
+        });
+        self.post_empty("/friend/update_friends", &body).await
+    }
+
+    /// 统一修改群验证/成员查看/加好友权限开关（/group/set_group_info_ex）
+    pub async fn set_group_rule(&self, group_id: &str, field: &str, value: i32) -> Result<()> {
+        let mut map = serde_json::Map::new();
+        map.insert("groupID".into(), serde_json::json!(group_id));
+        map.insert(field.into(), serde_json::json!(value));
+        self.post_empty("/group/set_group_info_ex", &serde_json::Value::Object(map))
+            .await
+    }
+
+    /// 获取未处理的进群申请数（/group/get_group_application_unhandled_count）
+    pub async fn get_group_application_unhandled_count(
+        &self,
+        user_id: &str,
+        time: i64,
+    ) -> Result<i64> {
+        #[derive(Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            count: i64,
+        }
+
+        let body = serde_json::json!({
+            "userID": user_id,
+            "time": time,
+        });
+        let res: Resp = self
+            .post("/group/get_group_application_unhandled_count", &body)
+            .await?;
+        Ok(res.count)
+    }
 }
 
 /// 服务端会话配置项

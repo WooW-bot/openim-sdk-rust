@@ -10,15 +10,33 @@ pub struct LocalDb {
 }
 
 /// 从本地库查出来的消息结构（用于打印或返回给上层 UI）
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StoredMessage {
     pub conversation_id: String,
     pub seq: i64,
     pub server_msg_id: String,
+    pub client_msg_id: String,
     pub send_id: String,
     pub content_type: i32,
     pub content: String,
     pub send_time: i64,
+    pub status: i32, // 1=Sending, 2=Succeeded, 3=Failed
+    pub local_ex: String,
+}
+
+fn row_to_stored_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredMessage> {
+    Ok(StoredMessage {
+        conversation_id: row.get(0)?,
+        seq: row.get(1)?,
+        server_msg_id: row.get(2)?,
+        client_msg_id: row.get(3)?,
+        send_id: row.get(4)?,
+        content_type: row.get(5)?,
+        content: row.get(6)?,
+        send_time: row.get(7)?,
+        status: row.get(8)?,
+        local_ex: row.get(9)?,
+    })
 }
 
 /// 本地会话列表项
@@ -37,6 +55,17 @@ pub struct StoredConversation {
     pub draft_text_time: i64,
     pub is_private_chat: bool,
     pub burn_duration: i32,
+    pub group_at_type: i32,
+}
+
+/// 本地缓存的用户资料结构
+#[derive(Debug, Clone)]
+pub struct StoredUser {
+    pub user_id: String,
+    pub nickname: String,
+    pub face_url: String,
+    pub ex: String,
+    pub global_recv_msg_opt: i32,
 }
 
 /// 本地缓存的好友结构
@@ -137,7 +166,22 @@ impl LocalDb {
                 content_type INTEGER NOT NULL,
                 content TEXT NOT NULL,
                 send_time INTEGER NOT NULL,
+                status INTEGER NOT NULL DEFAULT 2,
+                local_ex TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (conversation_id, seq)
+            );
+            CREATE TABLE IF NOT EXISTS local_sending_messages (
+                client_msg_id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                send_id TEXT NOT NULL,
+                recv_id TEXT NOT NULL,
+                group_id TEXT NOT NULL,
+                session_type INTEGER NOT NULL,
+                content_type INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                status INTEGER NOT NULL DEFAULT 1,
+                send_time INTEGER NOT NULL,
+                local_ex TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS local_conversations (
                 conversation_id TEXT PRIMARY KEY,
@@ -153,7 +197,15 @@ impl LocalDb {
                 draft_text_time INTEGER NOT NULL DEFAULT 0,
                 is_hidden INTEGER NOT NULL DEFAULT 0,
                 is_private_chat INTEGER NOT NULL DEFAULT 0,
-                burn_duration INTEGER NOT NULL DEFAULT 30
+                burn_duration INTEGER NOT NULL DEFAULT 30,
+                group_at_type INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE IF NOT EXISTS local_users (
+                user_id TEXT PRIMARY KEY,
+                nickname TEXT NOT NULL,
+                face_url TEXT NOT NULL,
+                ex TEXT NOT NULL DEFAULT '',
+                global_recv_msg_opt INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS local_friends (
                 user_id TEXT PRIMARY KEY,
@@ -252,6 +304,18 @@ impl LocalDb {
             "ALTER TABLE local_conversations ADD COLUMN burn_duration INTEGER NOT NULL DEFAULT 30",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE local_conversations ADD COLUMN group_at_type INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_messages ADD COLUMN status INTEGER NOT NULL DEFAULT 2",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_messages ADD COLUMN local_ex TEXT NOT NULL DEFAULT ''",
+            [],
+        );
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -294,7 +358,7 @@ impl LocalDb {
             "SELECT conversation_id, conversation_type, peer_id, latest_msg,
                     latest_msg_content_type, latest_msg_send_time, unread_count,
                     is_pinned, recv_msg_opt, draft_text, draft_text_time,
-                    is_private_chat, burn_duration
+                    is_private_chat, burn_duration, group_at_type
              FROM local_conversations
              WHERE is_hidden = 0
              ORDER BY is_pinned DESC, latest_msg_send_time DESC",
@@ -314,6 +378,7 @@ impl LocalDb {
                 draft_text_time: row.get(10)?,
                 is_private_chat: row.get::<_, i64>(11)? != 0,
                 burn_duration: row.get(12)?,
+                group_at_type: row.get(13)?,
             })
         })?;
         let mut list = Vec::new();
@@ -391,23 +456,13 @@ impl LocalDb {
     pub fn list_messages(&self, conversation_id: &str, limit: i64) -> Result<Vec<StoredMessage>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
              FROM local_messages
              WHERE conversation_id = ?1
              ORDER BY seq DESC
              LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![conversation_id, limit], |row| {
-            Ok(StoredMessage {
-                conversation_id: row.get(0)?,
-                seq: row.get(1)?,
-                server_msg_id: row.get(2)?,
-                send_id: row.get(3)?,
-                content_type: row.get(4)?,
-                content: row.get(5)?,
-                send_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![conversation_id, limit], row_to_stored_message)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -423,22 +478,12 @@ impl LocalDb {
     ) -> Result<Option<StoredMessage>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
              FROM local_messages
              WHERE conversation_id = ?1 AND seq = ?2
              LIMIT 1",
         )?;
-        let mut rows = stmt.query_map(params![conversation_id, seq], |row| {
-            Ok(StoredMessage {
-                conversation_id: row.get(0)?,
-                seq: row.get(1)?,
-                server_msg_id: row.get(2)?,
-                send_id: row.get(3)?,
-                content_type: row.get(4)?,
-                content: row.get(5)?,
-                send_time: row.get(6)?,
-            })
-        })?;
+        let mut rows = stmt.query_map(params![conversation_id, seq], row_to_stored_message)?;
         match rows.next() {
             Some(row) => Ok(Some(row?)),
             None => Ok(None),
@@ -457,23 +502,13 @@ impl LocalDb {
         }
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
              FROM local_messages
              WHERE conversation_id = ?1 AND seq < ?2
              ORDER BY seq DESC
              LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![conversation_id, start_seq, limit], |row| {
-            Ok(StoredMessage {
-                conversation_id: row.get(0)?,
-                seq: row.get(1)?,
-                server_msg_id: row.get(2)?,
-                send_id: row.get(3)?,
-                content_type: row.get(4)?,
-                content: row.get(5)?,
-                send_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![conversation_id, start_seq, limit], row_to_stored_message)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -516,45 +551,215 @@ impl LocalDb {
     ) -> Result<Vec<StoredMessage>> {
         let conn = self.conn.lock().unwrap();
         let pattern = format!("%{keyword}%");
-        let map_row = |row: &rusqlite::Row<'_>| {
-            Ok(StoredMessage {
-                conversation_id: row.get(0)?,
-                seq: row.get(1)?,
-                server_msg_id: row.get(2)?,
-                send_id: row.get(3)?,
-                content_type: row.get(4)?,
-                content: row.get(5)?,
-                send_time: row.get(6)?,
-            })
-        };
-
         let mut list = Vec::new();
         if let Some(conv_id) = conversation_id {
             let mut stmt = conn.prepare(
-                "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
                  FROM local_messages
                  WHERE conversation_id = ?1 AND content LIKE ?2
                  ORDER BY send_time DESC
                  LIMIT ?3",
             )?;
-            let rows = stmt.query_map(params![conv_id, pattern, limit], map_row)?;
+            let rows = stmt.query_map(params![conv_id, pattern, limit], row_to_stored_message)?;
             for item in rows {
                 list.push(item?);
             }
         } else {
             let mut stmt = conn.prepare(
-                "SELECT conversation_id, seq, server_msg_id, send_id, content_type, content, send_time
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
                  FROM local_messages
                  WHERE content LIKE ?1
                  ORDER BY send_time DESC
                  LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![pattern, limit], map_row)?;
+            let rows = stmt.query_map(params![pattern, limit], row_to_stored_message)?;
             for item in rows {
                 list.push(item?);
             }
         }
         Ok(list)
+    }
+
+    /// 写入发送中消息队列（两段式发送第 1 步）
+    pub fn insert_sending_message(
+        &self,
+        msg: &StoredMessage,
+        recv_id: &str,
+        group_id: &str,
+        session_type: i32,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO local_sending_messages
+             (client_msg_id, conversation_id, send_id, recv_id, group_id, session_type,
+              content_type, content, status, send_time, local_ex)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                msg.client_msg_id,
+                msg.conversation_id,
+                msg.send_id,
+                recv_id,
+                group_id,
+                session_type,
+                msg.content_type,
+                msg.content,
+                msg.status,
+                msg.send_time,
+                msg.local_ex,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 更新发送中消息状态（1=Sending, 2=Succeeded, 3=Failed）
+    pub fn update_sending_message_status(&self, client_msg_id: &str, status: i32) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_sending_messages SET status = ?2 WHERE client_msg_id = ?1",
+            params![client_msg_id, status],
+        )?;
+        Ok(())
+    }
+
+    /// 从发送中队列移除已成功发送的消息
+    pub fn remove_sending_message(&self, client_msg_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "DELETE FROM local_sending_messages WHERE client_msg_id = ?1",
+            params![client_msg_id],
+        )?;
+        Ok(())
+    }
+
+    /// 插入本地消息（用于 insertSingleMessageToLocalStorage / insertGroupMessageToLocalStorage）
+    pub fn insert_local_message(&self, msg: &StoredMessage, recv_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO local_messages
+             (conversation_id, seq, server_msg_id, client_msg_id, send_id, recv_id, content_type, content, send_time, status, local_ex)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                msg.conversation_id,
+                msg.seq,
+                msg.server_msg_id,
+                msg.client_msg_id,
+                msg.send_id,
+                recv_id,
+                msg.content_type,
+                msg.content,
+                msg.send_time,
+                msg.status,
+                msg.local_ex,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 设置指定消息的本地扩展字段 localEx
+    pub fn set_message_local_ex(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+        local_ex: &str,
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_messages SET local_ex = ?3 WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq, local_ex],
+        )?;
+        Ok(())
+    }
+
+    /// 反向分页查询历史消息（seq > start_seq 按时间正序）
+    pub fn list_messages_reverse(
+        &self,
+        conversation_id: &str,
+        start_seq: i64,
+        count: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1 AND seq > ?2
+             ORDER BY seq ASC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![conversation_id, start_seq, count], row_to_stored_message)?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 按 clientMsgID 列表查找本地消息
+    pub fn find_message_list(
+        &self,
+        conversation_id: &str,
+        client_msg_ids: &[String],
+    ) -> Result<Vec<StoredMessage>> {
+        if client_msg_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1 AND client_msg_id = ?2
+             LIMIT 1",
+        )?;
+        let mut list = Vec::new();
+        for cid in client_msg_ids {
+            if let Some(m) = stmt
+                .query_row(params![conversation_id, cid], row_to_stored_message)
+                .optional()?
+            {
+                list.push(m);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 高级本地消息搜索（支持按会话、多关键词、多消息类型、时间范围与分页过滤）
+    pub fn search_local_messages_advanced(
+        &self,
+        conversation_id: Option<&str>,
+        keywords: &[String],
+        content_types: &[i32],
+        start_time: i64,
+        end_time: i64,
+        offset: i64,
+        count: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.conn.lock().unwrap();
+        let end = if end_time <= 0 { i64::MAX } else { end_time };
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE send_time >= ?1 AND send_time <= ?2
+             ORDER BY send_time DESC",
+        )?;
+        let rows = stmt.query_map(params![start_time, end], row_to_stored_message)?;
+        let mut matched = Vec::new();
+        for item in rows {
+            let m = item?;
+            if let Some(cid) = conversation_id {
+                if m.conversation_id != cid {
+                    continue;
+                }
+            }
+            if !content_types.is_empty() && !content_types.contains(&m.content_type) {
+                continue;
+            }
+            if !keywords.is_empty() && !keywords.iter().any(|k| m.content.contains(k)) {
+                continue;
+            }
+            matched.push(m);
+        }
+        let start_idx = offset.max(0) as usize;
+        let take_n = count.max(0) as usize;
+        Ok(matched.into_iter().skip(start_idx).take(take_n).collect())
     }
 
     /// 将本地指定消息标记为已撤回（content_type = 2101），若为会话最新消息则同步更新会话摘要
@@ -1177,6 +1382,473 @@ impl LocalDb {
         Ok(())
     }
 
+    /// 分页查询本地会话列表
+    pub fn list_conversations_split(
+        &self,
+        offset: i64,
+        count: i64,
+    ) -> Result<Vec<StoredConversation>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg,
+                    latest_msg_content_type, latest_msg_send_time, unread_count,
+                    is_pinned, recv_msg_opt, draft_text, draft_text_time,
+                    is_private_chat, burn_duration, group_at_type
+             FROM local_conversations
+             WHERE is_hidden = 0
+             ORDER BY is_pinned DESC, latest_msg_send_time DESC
+             LIMIT ?1 OFFSET ?2",
+        )?;
+        let rows = stmt.query_map(params![count, offset], |row| {
+            Ok(StoredConversation {
+                conversation_id: row.get(0)?,
+                conversation_type: row.get(1)?,
+                peer_id: row.get(2)?,
+                latest_msg: row.get(3)?,
+                latest_msg_content_type: row.get(4)?,
+                latest_msg_send_time: row.get(5)?,
+                unread_count: row.get(6)?,
+                is_pinned: row.get::<_, i64>(7)? != 0,
+                recv_msg_opt: row.get(8)?,
+                draft_text: row.get(9)?,
+                draft_text_time: row.get(10)?,
+                is_private_chat: row.get::<_, i64>(11)? != 0,
+                burn_duration: row.get(12)?,
+                group_at_type: row.get(13)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 获取或创建单个本地会话
+    pub fn get_one_conversation(
+        &self,
+        conversation_id: &str,
+        conversation_type: i32,
+        peer_id: &str,
+    ) -> Result<StoredConversation> {
+        {
+            let conn = self.conn.lock().unwrap();
+            conn.execute(
+                "INSERT OR IGNORE INTO local_conversations
+                 (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time)
+                 VALUES (?1, ?2, ?3, '', 0, 0)",
+                params![conversation_id, conversation_type, peer_id],
+            )?;
+        }
+        let list = self.get_multiple_conversation(&[conversation_id.to_string()])?;
+        list.into_iter()
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("conversation not found: {conversation_id}"))
+    }
+
+    /// 按 conversationIDs 批量获取本地会话
+    pub fn get_multiple_conversation(
+        &self,
+        conversation_ids: &[String],
+    ) -> Result<Vec<StoredConversation>> {
+        if conversation_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg,
+                    latest_msg_content_type, latest_msg_send_time, unread_count,
+                    is_pinned, recv_msg_opt, draft_text, draft_text_time,
+                    is_private_chat, burn_duration, group_at_type
+             FROM local_conversations
+             WHERE conversation_id = ?1",
+        )?;
+        let mut list = Vec::new();
+        for cid in conversation_ids {
+            let item = stmt
+                .query_row(params![cid], |row| {
+                    Ok(StoredConversation {
+                        conversation_id: row.get(0)?,
+                        conversation_type: row.get(1)?,
+                        peer_id: row.get(2)?,
+                        latest_msg: row.get(3)?,
+                        latest_msg_content_type: row.get(4)?,
+                        latest_msg_send_time: row.get(5)?,
+                        unread_count: row.get(6)?,
+                        is_pinned: row.get::<_, i64>(7)? != 0,
+                        recv_msg_opt: row.get(8)?,
+                        draft_text: row.get(9)?,
+                        draft_text_time: row.get(10)?,
+                        is_private_chat: row.get::<_, i64>(11)? != 0,
+                        burn_duration: row.get(12)?,
+                        group_at_type: row.get(13)?,
+                    })
+                })
+                .optional()?;
+            if let Some(c) = item {
+                list.push(c);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 批量查询会话免打扰状态
+    pub fn get_conversation_recv_msg_opt(
+        &self,
+        conversation_ids: &[String],
+    ) -> Result<Vec<(String, i32)>> {
+        let convs = self.get_multiple_conversation(conversation_ids)?;
+        Ok(convs
+            .into_iter()
+            .map(|c| (c.conversation_id, c.recv_msg_opt))
+            .collect())
+    }
+
+    /// 按关键词搜索本地会话（匹配 peer_id 或最新消息内容）
+    pub fn search_conversations(&self, keyword: &str) -> Result<Vec<StoredConversation>> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("%{keyword}%");
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, conversation_type, peer_id, latest_msg,
+                    latest_msg_content_type, latest_msg_send_time, unread_count,
+                    is_pinned, recv_msg_opt, draft_text, draft_text_time,
+                    is_private_chat, burn_duration, group_at_type
+             FROM local_conversations
+             WHERE is_hidden = 0 AND (peer_id LIKE ?1 OR latest_msg LIKE ?1)
+             ORDER BY is_pinned DESC, latest_msg_send_time DESC",
+        )?;
+        let rows = stmt.query_map(params![pattern], |row| {
+            Ok(StoredConversation {
+                conversation_id: row.get(0)?,
+                conversation_type: row.get(1)?,
+                peer_id: row.get(2)?,
+                latest_msg: row.get(3)?,
+                latest_msg_content_type: row.get(4)?,
+                latest_msg_send_time: row.get(5)?,
+                unread_count: row.get(6)?,
+                is_pinned: row.get::<_, i64>(7)? != 0,
+                recv_msg_opt: row.get(8)?,
+                draft_text: row.get(9)?,
+                draft_text_time: row.get(10)?,
+                is_private_chat: row.get::<_, i64>(11)? != 0,
+                burn_duration: row.get(12)?,
+                group_at_type: row.get(13)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 清空本地全部会话及消息
+    pub fn delete_all_conversations(&self) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute("DELETE FROM local_conversations", [])?;
+        conn.execute("DELETE FROM local_messages", [])?;
+        Ok(())
+    }
+
+    /// 重置群会话 @ 提醒状态
+    pub fn reset_conversation_group_at_type(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE local_conversations SET group_at_type = 0 WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
+    }
+
+    /// 批量缓存用户资料到本地
+    pub fn upsert_users_cache(&self, users: &[StoredUser]) -> Result<()> {
+        if users.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO local_users (user_id, nickname, face_url, ex, global_recv_msg_opt)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(user_id) DO UPDATE SET
+                   nickname = excluded.nickname,
+                   face_url = excluded.face_url,
+                   ex = excluded.ex,
+                   global_recv_msg_opt = excluded.global_recv_msg_opt",
+            )?;
+            for u in users {
+                stmt.execute(params![
+                    u.user_id,
+                    u.nickname,
+                    u.face_url,
+                    u.ex,
+                    u.global_recv_msg_opt
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 从本地缓存批量读取用户资料
+    pub fn get_users_cache(&self, user_ids: &[String]) -> Result<Vec<StoredUser>> {
+        if user_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, nickname, face_url, ex, global_recv_msg_opt
+             FROM local_users WHERE user_id = ?1",
+        )?;
+        let mut list = Vec::new();
+        for uid in user_ids {
+            let item = stmt
+                .query_row(params![uid], |row| {
+                    Ok(StoredUser {
+                        user_id: row.get(0)?,
+                        nickname: row.get(1)?,
+                        face_url: row.get(2)?,
+                        ex: row.get(3)?,
+                        global_recv_msg_opt: row.get(4)?,
+                    })
+                })
+                .optional()?;
+            if let Some(u) = item {
+                list.push(u);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 分页查询本地好友缓存
+    pub fn list_friends_page(&self, offset: i64, count: i64) -> Result<Vec<StoredFriend>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT user_id, nickname, face_url, remark
+             FROM local_friends ORDER BY user_id ASC LIMIT ?1 OFFSET ?2",
+        )?;
+        let rows = stmt.query_map(params![count, offset], |row| {
+            Ok(StoredFriend {
+                user_id: row.get(0)?,
+                nickname: row.get(1)?,
+                face_url: row.get(2)?,
+                remark: row.get(3)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 按关键词搜索本地好友（匹配 user_id / nickname / remark）
+    pub fn search_friends(&self, keyword: &str) -> Result<Vec<StoredFriend>> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("%{keyword}%");
+        let mut stmt = conn.prepare(
+            "SELECT user_id, nickname, face_url, remark
+             FROM local_friends
+             WHERE user_id LIKE ?1 OR nickname LIKE ?1 OR remark LIKE ?1
+             ORDER BY user_id ASC",
+        )?;
+        let rows = stmt.query_map(params![pattern], |row| {
+            Ok(StoredFriend {
+                user_id: row.get(0)?,
+                nickname: row.get(1)?,
+                face_url: row.get(2)?,
+                remark: row.get(3)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 分页查询本地已加入群组
+    pub fn list_groups_page(&self, offset: i64, count: i64) -> Result<Vec<StoredGroup>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT group_id, group_name, face_url, member_count
+             FROM local_groups ORDER BY group_id ASC LIMIT ?1 OFFSET ?2",
+        )?;
+        let rows = stmt.query_map(params![count, offset], |row| {
+            let count_val: i64 = row.get(3)?;
+            Ok(StoredGroup {
+                group_id: row.get(0)?,
+                group_name: row.get(1)?,
+                face_url: row.get(2)?,
+                member_count: count_val.max(0) as u32,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 判断当前是否已加入指定群组
+    pub fn is_joined_group(&self, group_id: &str) -> Result<bool> {
+        let conn = self.conn.lock().unwrap();
+        let exists: i64 = conn.query_row(
+            "SELECT COUNT(1) FROM local_groups WHERE group_id = ?1",
+            params![group_id],
+            |r| r.get(0),
+        )?;
+        Ok(exists > 0)
+    }
+
+    /// 按关键词搜索本地群组（匹配 group_id / group_name）
+    pub fn search_groups(&self, keyword: &str) -> Result<Vec<StoredGroup>> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("%{keyword}%");
+        let mut stmt = conn.prepare(
+            "SELECT group_id, group_name, face_url, member_count
+             FROM local_groups
+             WHERE group_id LIKE ?1 OR group_name LIKE ?1
+             ORDER BY group_id ASC",
+        )?;
+        let rows = stmt.query_map(params![pattern], |row| {
+            let count_val: i64 = row.get(3)?;
+            Ok(StoredGroup {
+                group_id: row.get(0)?,
+                group_name: row.get(1)?,
+                face_url: row.get(2)?,
+                member_count: count_val.max(0) as u32,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 搜索指定群的群成员（匹配 user_id / nickname）
+    pub fn search_group_members(
+        &self,
+        group_id: &str,
+        keyword: &str,
+        offset: i64,
+        count: i64,
+    ) -> Result<Vec<StoredGroupMember>> {
+        let conn = self.conn.lock().unwrap();
+        let pattern = format!("%{keyword}%");
+        let mut stmt = conn.prepare(
+            "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
+             FROM local_group_members
+             WHERE group_id = ?1 AND (user_id LIKE ?2 OR nickname LIKE ?2)
+             ORDER BY role_level DESC, join_time ASC
+             LIMIT ?3 OFFSET ?4",
+        )?;
+        let rows = stmt.query_map(params![group_id, pattern, count, offset], |row| {
+            Ok(StoredGroupMember {
+                group_id: row.get(0)?,
+                user_id: row.get(1)?,
+                role_level: row.get(2)?,
+                join_time: row.get(3)?,
+                nickname: row.get(4)?,
+                face_url: row.get(5)?,
+                mute_end_time: row.get(6)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 查询指定群的群主和管理员（role_level >= 60）
+    pub fn list_group_owner_and_admin(&self, group_id: &str) -> Result<Vec<StoredGroupMember>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
+             FROM local_group_members
+             WHERE group_id = ?1 AND role_level >= 60
+             ORDER BY role_level DESC, join_time ASC",
+        )?;
+        let rows = stmt.query_map(params![group_id], |row| {
+            Ok(StoredGroupMember {
+                group_id: row.get(0)?,
+                user_id: row.get(1)?,
+                role_level: row.get(2)?,
+                join_time: row.get(3)?,
+                nickname: row.get(4)?,
+                face_url: row.get(5)?,
+                mute_end_time: row.get(6)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 按入群时间范围分页查询群成员
+    pub fn list_group_members_by_join_time(
+        &self,
+        group_id: &str,
+        join_time_begin: i64,
+        join_time_end: i64,
+        offset: i64,
+        count: i64,
+    ) -> Result<Vec<StoredGroupMember>> {
+        let conn = self.conn.lock().unwrap();
+        let end = if join_time_end <= 0 {
+            i64::MAX
+        } else {
+            join_time_end
+        };
+        let mut stmt = conn.prepare(
+            "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
+             FROM local_group_members
+             WHERE group_id = ?1 AND join_time >= ?2 AND join_time <= ?3
+             ORDER BY join_time ASC
+             LIMIT ?4 OFFSET ?5",
+        )?;
+        let rows = stmt.query_map(params![group_id, join_time_begin, end, count, offset], |row| {
+            Ok(StoredGroupMember {
+                group_id: row.get(0)?,
+                user_id: row.get(1)?,
+                role_level: row.get(2)?,
+                join_time: row.get(3)?,
+                nickname: row.get(4)?,
+                face_url: row.get(5)?,
+                mute_end_time: row.get(6)?,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 检查给定 user_ids 中哪些在指定群内
+    pub fn get_users_in_group(&self, group_id: &str, user_ids: &[String]) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT 1 FROM local_group_members WHERE group_id = ?1 AND user_id = ?2 LIMIT 1",
+        )?;
+        let mut res = Vec::new();
+        for uid in user_ids {
+            if stmt
+                .query_row(params![group_id, uid], |_| Ok(()))
+                .optional()?
+                .is_some()
+            {
+                res.push(uid.clone());
+            }
+        }
+        Ok(res)
+    }
+
     /// 查询本地缓存的进群申请列表
     pub fn list_group_requests(&self) -> Result<Vec<StoredGroupRequest>> {
         let conn = self.conn.lock().unwrap();
@@ -1587,5 +2259,168 @@ mod tests {
         db.delete_conversation("c2").unwrap();
         assert!(db.list_conversations().unwrap().is_empty());
         assert_eq!(db.get_total_unread_msg_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn users_cache_and_conversation_split_search_reset() {
+        let db = LocalDb::open(":memory:").unwrap();
+
+        db.upsert_users_cache(&[StoredUser {
+            user_id: "u1".into(),
+            nickname: "Alice".into(),
+            face_url: "https://a.png".into(),
+            ex: "".into(),
+            global_recv_msg_opt: 0,
+        }])
+        .unwrap();
+        let cached = db.get_users_cache(&["u1".into(), "u2".into()]).unwrap();
+        assert_eq!(cached.len(), 1);
+        assert_eq!(cached[0].nickname, "Alice");
+
+        let c1 = db.get_one_conversation("si_u1_u2", 1, "u2").unwrap();
+        assert_eq!(c1.peer_id, "u2");
+        db.get_one_conversation("sg_g1", 3, "g1").unwrap();
+
+        let split = db.list_conversations_split(0, 1).unwrap();
+        assert_eq!(split.len(), 1);
+
+        let hits = db.search_conversations("g1").unwrap();
+        assert_eq!(hits.len(), 1);
+
+        db.reset_conversation_group_at_type("sg_g1").unwrap();
+        db.delete_all_conversations().unwrap();
+        assert!(db.list_conversations().unwrap().is_empty());
+    }
+
+    #[test]
+    fn friend_and_group_page_search_and_member_filters() {
+        let db = LocalDb::open(":memory:").unwrap();
+        db.replace_friends(&[
+            StoredFriend {
+                user_id: "u1".into(),
+                nickname: "Alice".into(),
+                face_url: "".into(),
+                remark: "boss".into(),
+            },
+            StoredFriend {
+                user_id: "u2".into(),
+                nickname: "Bob".into(),
+                face_url: "".into(),
+                remark: "".into(),
+            },
+        ])
+        .unwrap();
+        assert_eq!(db.list_friends_page(0, 1).unwrap().len(), 1);
+        assert_eq!(db.search_friends("boss").unwrap().len(), 1);
+
+        db.replace_groups(&[StoredGroup {
+            group_id: "g1".into(),
+            group_name: "OpenIM Rust".into(),
+            face_url: "".into(),
+            member_count: 5,
+        }])
+        .unwrap();
+        assert!(db.is_joined_group("g1").unwrap());
+        assert!(!db.is_joined_group("g2").unwrap());
+        assert_eq!(db.list_groups_page(0, 10).unwrap().len(), 1);
+        assert_eq!(db.search_groups("Rust").unwrap().len(), 1);
+
+        db.replace_group_members(
+            "g1",
+            &[
+                StoredGroupMember {
+                    group_id: "g1".into(),
+                    user_id: "u1".into(),
+                    role_level: 100,
+                    join_time: 100,
+                    nickname: "Owner".into(),
+                    face_url: "".into(),
+                    mute_end_time: 0,
+                },
+                StoredGroupMember {
+                    group_id: "g1".into(),
+                    user_id: "u2".into(),
+                    role_level: 20,
+                    join_time: 200,
+                    nickname: "Member".into(),
+                    face_url: "".into(),
+                    mute_end_time: 0,
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(db.list_group_owner_and_admin("g1").unwrap().len(), 1);
+        assert_eq!(db.search_group_members("g1", "Mem", 0, 10).unwrap().len(), 1);
+        assert_eq!(
+            db.list_group_members_by_join_time("g1", 150, 250, 0, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.get_users_in_group("g1", &["u1".into(), "u9".into()])
+                .unwrap(),
+            vec!["u1".to_string()]
+        );
+    }
+
+    #[test]
+    fn sending_messages_advanced_search_and_local_ex() {
+        let db = LocalDb::open(":memory:").unwrap();
+
+        let draft = StoredMessage {
+            conversation_id: "si_u1_u2".into(),
+            seq: 0,
+            server_msg_id: "".into(),
+            client_msg_id: "cm_1".into(),
+            send_id: "u1".into(),
+            content_type: 101,
+            content: r#"{"content":"hello"}"#.into(),
+            send_time: 1000,
+            status: 1,
+            local_ex: "".into(),
+        };
+        db.insert_sending_message(&draft, "u2", "", 1).unwrap();
+        db.update_sending_message_status("cm_1", 3).unwrap();
+        db.remove_sending_message("cm_1").unwrap();
+
+        db.insert_local_message(
+            &StoredMessage {
+                conversation_id: "si_u1_u2".into(),
+                seq: 1,
+                server_msg_id: "srv_1".into(),
+                client_msg_id: "cm_1".into(),
+                send_id: "u1".into(),
+                content_type: 101,
+                content: r#"{"content":"hello world"}"#.into(),
+                send_time: 1000,
+                status: 2,
+                local_ex: "".into(),
+            },
+            "u2",
+        )
+        .unwrap();
+        db.set_message_local_ex("si_u1_u2", 1, r#"{"pinned":true}"#)
+            .unwrap();
+
+        let found = db.find_message_list("si_u1_u2", &["cm_1".into()]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].local_ex, r#"{"pinned":true}"#);
+
+        let rev = db.list_messages_reverse("si_u1_u2", 0, 10).unwrap();
+        assert_eq!(rev.len(), 1);
+
+        let adv = db
+            .search_local_messages_advanced(
+                Some("si_u1_u2"),
+                &["hello".into()],
+                &[101],
+                500,
+                1500,
+                0,
+                10,
+            )
+            .unwrap();
+        assert_eq!(adv.len(), 1);
     }
 }

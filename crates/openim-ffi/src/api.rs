@@ -4,18 +4,22 @@ use crate::frb_generated::StreamSink;
 use anyhow::Result;
 use flutter_rust_bridge::frb;
 use openim_core::auth::get_user_token;
-use openim_core::db::{LocalDb, StoredConversation, StoredMessage};
+use openim_core::db::{
+    LocalDb, StoredConversation, StoredFriend, StoredGroup, StoredGroupMember, StoredMessage,
+    StoredUser,
+};
 use openim_core::http::{
     FriendRequestInfo, GroupMemberProfile, GroupProfile, GroupRequestInfo, OpenimHttpClient,
     UserProfile,
 };
 use openim_core::message::{
-    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
-    QuoteElem, SoundElem, VideoElem, build_quoted_msg,
+    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FaceElem, FileElem, LocationElem,
+    MergeElem, PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, VideoElem,
+    build_quoted_msg, content_type,
 };
 use openim_core::ws::{
-    LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches,
-    sync_conversations_cache, sync_group_members_cache,
+    LoginStatus, OfflinePushParam, Platform, SdkEvent, WsClient, connect_with_http,
+    sync_all_caches, sync_conversations_cache, sync_group_members_cache,
 };
 use std::collections::HashMap;
 use tokio::sync::RwLock;
@@ -55,10 +59,13 @@ pub struct FfiMessage {
     pub conversation_id: String,
     pub seq: i64,
     pub server_msg_id: String,
+    pub client_msg_id: String,
     pub send_id: String,
     pub content_type: i32,
     pub content: String,
     pub send_time: i64,
+    pub status: i32,
+    pub local_ex: String,
 }
 
 impl From<StoredMessage> for FfiMessage {
@@ -67,12 +74,40 @@ impl From<StoredMessage> for FfiMessage {
             conversation_id: m.conversation_id,
             seq: m.seq,
             server_msg_id: m.server_msg_id,
+            client_msg_id: m.client_msg_id,
             send_id: m.send_id,
             content_type: m.content_type,
             content: m.content,
             send_time: m.send_time,
+            status: m.status,
+            local_ex: m.local_ex,
         }
     }
+}
+
+/// 两段式发送：Create*Message 返回的草稿消息
+pub struct FfiDraftMessage {
+    pub client_msg_id: String,
+    pub content_type: i32,
+    pub content: String,
+    pub send_time: i64,
+}
+
+/// 离线推送参数
+pub struct FfiOfflinePushInfo {
+    pub title: String,
+    pub desc: String,
+    pub ex: String,
+    pub ios_push_sound: String,
+    pub ios_badge_count: bool,
+    pub signal_info: String,
+}
+
+/// 高级历史消息查询结果
+pub struct FfiAdvancedHistoryResult {
+    pub message_list: Vec<FfiMessage>,
+    pub last_min_seq: i64,
+    pub is_end: bool,
 }
 
 pub struct FfiConversation {
@@ -91,6 +126,20 @@ pub struct FfiConversation {
     pub draft_text_time: i64,
     pub is_private_chat: bool,
     pub burn_duration: i32,
+    pub group_at_type: i32,
+}
+
+/// 暴露给 Flutter 的用户在线状态
+pub struct FfiUserStatus {
+    pub user_id: String,
+    pub status: i32, // 0=离线, 1=在线
+    pub platform_ids: Vec<i32>,
+}
+
+/// 暴露给 Flutter 的会话免打扰状态项
+pub struct FfiConvRecvOpt {
+    pub conversation_id: String,
+    pub recv_msg_opt: i32,
 }
 
 pub struct FfiFriend {
@@ -257,6 +306,7 @@ impl From<StoredConversation> for FfiConversation {
             draft_text_time: c.draft_text_time,
             is_private_chat: c.is_private_chat,
             burn_duration: c.burn_duration,
+            group_at_type: c.group_at_type,
         }
     }
 }
@@ -1774,4 +1824,792 @@ pub async fn update_token_and_reconnect(new_token: String) -> Result<()> {
         (api_addr, ws_addr, user_id, guard.platform_id, db_path)
     };
     login_with_token(api_addr, ws_addr, user_id, new_token, platform_id, db_path).await
+}
+
+/// 87. 初始化 SDK 配置（保存服务地址与平台参数）
+pub async fn init_sdk(
+    api_addr: String,
+    ws_addr: String,
+    data_dir: String,
+    platform_id: i32,
+) -> Result<()> {
+    let mut guard = state().write().await;
+    guard.api_addr = Some(api_addr);
+    guard.ws_addr = Some(ws_addr);
+    guard.db_path = Some(data_dir);
+    guard.platform_id = platform_id;
+    Ok(())
+}
+
+/// 88. 反初始化 SDK，关闭连接并释放全部内存状态
+pub async fn un_init_sdk() -> Result<()> {
+    logout().await?;
+    let mut guard = state().write().await;
+    guard.api_addr = None;
+    guard.ws_addr = None;
+    guard.db_path = None;
+    Ok(())
+}
+
+/// 89. 设置 App 前后台状态（通知服务端调整推送策略）
+pub async fn set_app_background_status(is_background: bool) -> Result<()> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    client.set_app_background_status(is_background).await
+}
+
+/// 90. 网络状态变化时立即触发重连
+pub async fn network_status_changed() -> Result<()> {
+    let guard = state().read().await;
+    if let Some(client) = guard.client.as_ref() {
+        client.reconnect_now();
+    }
+    Ok(())
+}
+
+/// 91. 上报离线推送 Token（APNs / FCM）
+pub async fn update_fcm_token(fcm_token: String, expire_time: i64) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    let platform_id = state().read().await.platform_id;
+    http.update_fcm_token(platform_id, &fcm_token, &user_id, expire_time)
+        .await
+}
+
+/// 92. 优先从本地缓存获取用户资料，缺失部分自动请求服务端并回写缓存
+pub async fn get_users_info_with_cache(user_ids: Vec<String>) -> Result<Vec<FfiUserProfile>> {
+    if user_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let db = get_db().await?;
+    let cached = db.get_users_cache(&user_ids)?;
+    let cached_map: HashMap<String, StoredUser> = cached
+        .into_iter()
+        .map(|u| (u.user_id.clone(), u))
+        .collect();
+
+    let missing: Vec<String> = user_ids
+        .iter()
+        .filter(|id| !cached_map.contains_key(*id))
+        .cloned()
+        .collect();
+
+    let mut fetched_map: HashMap<String, StoredUser> = HashMap::new();
+    if !missing.is_empty() {
+        let (http, _) = get_http_and_user().await?;
+        let remote = http.get_users_info(&missing).await?;
+        let to_store: Vec<StoredUser> = remote
+            .into_iter()
+            .map(|u| StoredUser {
+                user_id: u.user_id,
+                nickname: u.nickname,
+                face_url: u.face_url,
+                ex: u.ex,
+                global_recv_msg_opt: u.global_recv_msg_opt,
+            })
+            .collect();
+        let _ = db.upsert_users_cache(&to_store);
+        for u in to_store {
+            fetched_map.insert(u.user_id.clone(), u);
+        }
+    }
+
+    let mut result = Vec::with_capacity(user_ids.len());
+    for uid in user_ids {
+        if let Some(u) = cached_map.get(&uid).or_else(|| fetched_map.get(&uid)) {
+            result.push(FfiUserProfile {
+                user_id: u.user_id.clone(),
+                nickname: u.nickname.clone(),
+                face_url: u.face_url.clone(),
+                ex: u.ex.clone(),
+                global_recv_msg_opt: u.global_recv_msg_opt,
+            });
+        }
+    }
+    Ok(result)
+}
+
+/// 93. 查询当前已订阅用户的在线状态
+pub async fn get_subscribe_users_status() -> Result<Vec<FfiUserStatus>> {
+    let guard = state().read().await;
+    let client = guard
+        .client
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    Ok(client
+        .get_subscribe_users_status()
+        .into_iter()
+        .map(|(user_id, platform_ids)| FfiUserStatus {
+            user_id,
+            status: if platform_ids.is_empty() { 0 } else { 1 },
+            platform_ids,
+        })
+        .collect())
+}
+
+/// 94. 订阅并查询指定用户的在线状态
+pub async fn get_user_status(user_ids: Vec<String>) -> Result<Vec<FfiUserStatus>> {
+    subscribe_users_status(user_ids.clone()).await?;
+    let all = get_subscribe_users_status().await?;
+    let set: std::collections::HashSet<String> = user_ids.into_iter().collect();
+    Ok(all
+        .into_iter()
+        .filter(|s| set.contains(&s.user_id))
+        .collect())
+}
+
+/// 95. 分页获取本地会话列表
+pub async fn get_conversation_list_split(
+    offset: i64,
+    count: i64,
+) -> Result<Vec<FfiConversation>> {
+    let db = get_db().await?;
+    let list = db.list_conversations_split(offset, count)?;
+    Ok(list.into_iter().map(FfiConversation::from).collect())
+}
+
+/// 96. 根据会话类型与目标 ID 计算标准 conversationID
+pub async fn get_conversation_id_by_session_type(
+    source_id: String,
+    session_type: i32,
+) -> Result<String> {
+    if session_type == 1 {
+        let self_uid = state()
+            .read()
+            .await
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        if self_uid <= source_id {
+            Ok(format!("si_{self_uid}_{source_id}"))
+        } else {
+            Ok(format!("si_{source_id}_{self_uid}"))
+        }
+    } else {
+        Ok(format!("sg_{source_id}"))
+    }
+}
+
+/// 97. 获取或创建单个本地会话
+pub async fn get_one_conversation(
+    session_type: i32,
+    source_id: String,
+) -> Result<FfiConversation> {
+    let conv_id = get_conversation_id_by_session_type(source_id.clone(), session_type).await?;
+    let db = get_db().await?;
+    let conv = db.get_one_conversation(&conv_id, session_type, &source_id)?;
+    Ok(FfiConversation::from(conv))
+}
+
+/// 98. 批量获取本地会话
+pub async fn get_multiple_conversation(
+    conversation_ids: Vec<String>,
+) -> Result<Vec<FfiConversation>> {
+    let db = get_db().await?;
+    let list = db.get_multiple_conversation(&conversation_ids)?;
+    Ok(list.into_iter().map(FfiConversation::from).collect())
+}
+
+/// 99. 批量查询会话免打扰状态
+pub async fn get_conversation_recv_message_opt(
+    conversation_ids: Vec<String>,
+) -> Result<Vec<FfiConvRecvOpt>> {
+    let db = get_db().await?;
+    let list = db.get_conversation_recv_msg_opt(&conversation_ids)?;
+    Ok(list
+        .into_iter()
+        .map(|(conversation_id, recv_msg_opt)| FfiConvRecvOpt {
+            conversation_id,
+            recv_msg_opt,
+        })
+        .collect())
+}
+
+/// 100. 搜索本地会话
+pub async fn search_conversations(keyword: String) -> Result<Vec<FfiConversation>> {
+    let db = get_db().await?;
+    let list = db.search_conversations(&keyword)?;
+    Ok(list.into_iter().map(FfiConversation::from).collect())
+}
+
+/// 101. 清空本地全部会话与消息
+pub async fn delete_all_conversation_from_local() -> Result<()> {
+    let db = get_db().await?;
+    db.delete_all_conversations()
+}
+
+/// 102. 重置群会话 @ 提醒标记
+pub async fn reset_conversation_group_at_type(conversation_id: String) -> Result<()> {
+    let db = get_db().await?;
+    db.reset_conversation_group_at_type(&conversation_id)
+}
+
+fn stored_friend_to_ffi(f: StoredFriend) -> FfiFriend {
+    FfiFriend {
+        user_id: f.user_id,
+        nickname: f.nickname,
+        face_url: f.face_url,
+        remark: f.remark,
+    }
+}
+
+fn stored_group_to_ffi(g: StoredGroup) -> FfiGroup {
+    FfiGroup {
+        group_id: g.group_id,
+        group_name: g.group_name,
+        face_url: g.face_url,
+        member_count: g.member_count,
+    }
+}
+
+fn stored_member_to_ffi(m: StoredGroupMember) -> FfiGroupMember {
+    FfiGroupMember {
+        group_id: m.group_id,
+        user_id: m.user_id,
+        role_level: m.role_level,
+        join_time: m.join_time,
+        nickname: m.nickname,
+        face_url: m.face_url,
+        mute_end_time: m.mute_end_time,
+    }
+}
+
+/// 103. 分页查询本地好友列表
+pub async fn get_friend_list_page(offset: i64, count: i64) -> Result<Vec<FfiFriend>> {
+    let db = get_db().await?;
+    Ok(db
+        .list_friends_page(offset, count)?
+        .into_iter()
+        .map(stored_friend_to_ffi)
+        .collect())
+}
+
+/// 104. 搜索本地好友
+pub async fn search_friends(keyword: String) -> Result<Vec<FfiFriend>> {
+    let db = get_db().await?;
+    Ok(db
+        .search_friends(&keyword)?
+        .into_iter()
+        .map(stored_friend_to_ffi)
+        .collect())
+}
+
+/// 105. 批量设置好友置顶状态
+pub async fn set_friends_pin(friend_user_ids: Vec<String>, is_pinned: bool) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.set_friends_pin(&user_id, &friend_user_ids, is_pinned)
+        .await
+}
+
+/// 106. 分页查询本地已加入群组
+pub async fn get_joined_group_list_page(offset: i64, count: i64) -> Result<Vec<FfiGroup>> {
+    let db = get_db().await?;
+    Ok(db
+        .list_groups_page(offset, count)?
+        .into_iter()
+        .map(stored_group_to_ffi)
+        .collect())
+}
+
+/// 107. 判断当前用户是否已加入指定群组
+pub async fn is_joined_group(group_id: String) -> Result<bool> {
+    let db = get_db().await?;
+    db.is_joined_group(&group_id)
+}
+
+/// 108. 搜索本地群组
+pub async fn search_groups(keyword: String) -> Result<Vec<FfiGroup>> {
+    let db = get_db().await?;
+    Ok(db
+        .search_groups(&keyword)?
+        .into_iter()
+        .map(stored_group_to_ffi)
+        .collect())
+}
+
+/// 109. 搜索指定群的群成员
+pub async fn search_group_members(
+    group_id: String,
+    keyword: String,
+    offset: i64,
+    count: i64,
+) -> Result<Vec<FfiGroupMember>> {
+    let db = get_db().await?;
+    Ok(db
+        .search_group_members(&group_id, &keyword, offset, count)?
+        .into_iter()
+        .map(stored_member_to_ffi)
+        .collect())
+}
+
+/// 110. 获取指定群的群主和管理员列表
+pub async fn get_group_owner_and_admin(group_id: String) -> Result<Vec<FfiGroupMember>> {
+    let db = get_db().await?;
+    Ok(db
+        .list_group_owner_and_admin(&group_id)?
+        .into_iter()
+        .map(stored_member_to_ffi)
+        .collect())
+}
+
+/// 111. 按入群时间范围分页查询群成员
+pub async fn get_group_member_list_by_join_time(
+    group_id: String,
+    join_time_begin: i64,
+    join_time_end: i64,
+    offset: i64,
+    count: i64,
+) -> Result<Vec<FfiGroupMember>> {
+    let db = get_db().await?;
+    Ok(db
+        .list_group_members_by_join_time(&group_id, join_time_begin, join_time_end, offset, count)?
+        .into_iter()
+        .map(stored_member_to_ffi)
+        .collect())
+}
+
+/// 112. 检查指定 userIDs 中哪些在群内
+pub async fn get_users_in_group(group_id: String, user_ids: Vec<String>) -> Result<Vec<String>> {
+    let db = get_db().await?;
+    db.get_users_in_group(&group_id, &user_ids)
+}
+
+/// 113. 获取未处理的进群申请数
+pub async fn get_group_application_unhandled_count(time: i64) -> Result<i64> {
+    let (http, user_id) = get_http_and_user().await?;
+    http.get_group_application_unhandled_count(&user_id, time)
+        .await
+}
+
+/// 114. 设置进群验证方式（0=需验证, 1=直接进群, 2=不允许）
+pub async fn set_group_verification(group_id: String, need_verification: i32) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_rule(&group_id, "needVerification", need_verification)
+        .await
+}
+
+/// 115. 设置是否允许查看群成员资料（0=允许, 1=不允许）
+pub async fn set_group_look_member_info(group_id: String, rule: i32) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_rule(&group_id, "lookMemberInfo", rule).await
+}
+
+/// 116. 设置是否允许通过群加成员好友（0=允许, 1=不允许）
+pub async fn set_group_apply_member_friend(group_id: String, rule: i32) -> Result<()> {
+    let (http, _) = get_http_and_user().await?;
+    http.set_group_rule(&group_id, "applyMemberFriend", rule)
+        .await
+}
+
+fn new_draft_message<T: serde::Serialize>(ct: i32, elem: &T) -> Result<FfiDraftMessage> {
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as i64;
+    Ok(FfiDraftMessage {
+        client_msg_id: format!("rust_{now_ms}_{ct}"),
+        content_type: ct,
+        content: serde_json::to_string(elem)?,
+        send_time: now_ms,
+    })
+}
+
+/// 117. 创建文本消息（两段式发送第 1 步）
+pub fn create_text_message(text: String) -> Result<FfiDraftMessage> {
+    new_draft_message(content_type::TEXT, &TextElem { content: text })
+}
+
+/// 118. 创建表情消息
+pub fn create_face_message(index: i32, data: String) -> Result<FfiDraftMessage> {
+    new_draft_message(content_type::FACE, &FaceElem { index, data })
+}
+
+/// 119. 创建位置消息
+pub fn create_location_message(
+    description: String,
+    longitude: f64,
+    latitude: f64,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::LOCATION,
+        &LocationElem {
+            description,
+            longitude,
+            latitude,
+        },
+    )
+}
+
+/// 120. 创建自定义消息
+pub fn create_custom_message(
+    data: String,
+    description: String,
+    extension: String,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::CUSTOM,
+        &CustomElem {
+            data,
+            description,
+            extension,
+        },
+    )
+}
+
+/// 121. 创建名片消息
+pub fn create_card_message(
+    user_id: String,
+    nickname: String,
+    face_url: String,
+    ex: String,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::CARD,
+        &CardElem {
+            user_id,
+            nickname,
+            face_url,
+            ex,
+        },
+    )
+}
+
+/// 122. 创建引用消息
+pub async fn create_quote_message(
+    conversation_id: String,
+    quoted_seq: i64,
+    text: String,
+) -> Result<FfiDraftMessage> {
+    let db = get_db().await?;
+    let quoted = db
+        .get_message_by_seq(&conversation_id, quoted_seq)?
+        .ok_or_else(|| anyhow::anyhow!("quoted message not found: seq={quoted_seq}"))?;
+    let qm = build_quoted_msg(
+        &quoted.conversation_id,
+        quoted.seq,
+        &quoted.server_msg_id,
+        &quoted.send_id,
+        quoted.content_type,
+        &quoted.content,
+        quoted.send_time,
+    );
+    new_draft_message(
+        content_type::QUOTE,
+        &QuoteElem {
+            text,
+            quote_message: Some(qm),
+        },
+    )
+}
+
+/// 123. 创建单条转发消息
+pub async fn create_forward_message(
+    conversation_id: String,
+    seq: i64,
+) -> Result<FfiDraftMessage> {
+    let db = get_db().await?;
+    let orig = db
+        .get_message_by_seq(&conversation_id, seq)?
+        .ok_or_else(|| anyhow::anyhow!("forward message not found: seq={seq}"))?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as i64;
+    Ok(FfiDraftMessage {
+        client_msg_id: format!("rust_{now_ms}_{}", orig.content_type),
+        content_type: orig.content_type,
+        content: orig.content,
+        send_time: now_ms,
+    })
+}
+
+/// 124. 通过 URL 创建图片消息
+pub fn create_image_message_by_url(
+    url: String,
+    size: i64,
+    mime: String,
+) -> Result<FfiDraftMessage> {
+    let pic = PictureBaseInfo {
+        url,
+        size,
+        img_type: mime,
+        ..Default::default()
+    };
+    new_draft_message(
+        content_type::PICTURE,
+        &PictureElem {
+            source_picture: Some(pic.clone()),
+            big_picture: Some(pic.clone()),
+            snapshot_picture: Some(pic),
+            ..Default::default()
+        },
+    )
+}
+
+/// 125. 通过 URL 创建语音消息
+pub fn create_sound_message_by_url(
+    url: String,
+    size: i64,
+    duration: i64,
+    sound_type: String,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::SOUND,
+        &SoundElem {
+            source_url: url,
+            data_size: size,
+            duration,
+            sound_type,
+            ..Default::default()
+        },
+    )
+}
+
+/// 126. 通过 URL 创建视频消息
+pub fn create_video_message_by_url(
+    video_url: String,
+    video_size: i64,
+    duration: i64,
+    video_type: String,
+    snapshot_url: String,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::VIDEO,
+        &VideoElem {
+            video_url,
+            video_size,
+            duration,
+            video_type,
+            snapshot_url,
+            ..Default::default()
+        },
+    )
+}
+
+/// 127. 通过 URL 创建文件消息
+pub fn create_file_message_by_url(
+    url: String,
+    file_name: String,
+    file_size: i64,
+    file_type: String,
+) -> Result<FfiDraftMessage> {
+    new_draft_message(
+        content_type::FILE,
+        &FileElem {
+            source_url: url,
+            file_name,
+            file_size,
+            file_type,
+            ..Default::default()
+        },
+    )
+}
+
+/// 128. 两段式发送消息（支持发送中状态队列、失败标记与 OfflinePushInfo）
+pub async fn send_message(
+    draft: FfiDraftMessage,
+    recv_id: String,
+    group_id: String,
+    offline_push: Option<FfiOfflinePushInfo>,
+) -> Result<FfiMessage> {
+    let (session_type, target_id) = if !group_id.is_empty() {
+        (3, group_id.clone())
+    } else {
+        (1, recv_id.clone())
+    };
+    let conv_id = get_conversation_id_by_session_type(target_id.clone(), session_type).await?;
+    let self_uid = state()
+        .read()
+        .await
+        .user_id
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let db = get_db().await?;
+
+    let mut stored = StoredMessage {
+        conversation_id: conv_id,
+        seq: 0,
+        server_msg_id: String::new(),
+        client_msg_id: draft.client_msg_id.clone(),
+        send_id: self_uid,
+        content_type: draft.content_type,
+        content: draft.content.clone(),
+        send_time: draft.send_time,
+        status: 1, // Sending
+        local_ex: String::new(),
+    };
+    let _ = db.insert_sending_message(&stored, &recv_id, &group_id, session_type);
+
+    let push_param = offline_push.map(|p| OfflinePushParam {
+        title: p.title,
+        desc: p.desc,
+        ex: p.ex,
+        ios_push_sound: p.ios_push_sound,
+        ios_badge_count: p.ios_badge_count,
+        signal_info: p.signal_info,
+    });
+
+    let send_res = {
+        let guard = state().read().await;
+        let client = guard
+            .client
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        client
+            .send_raw_msg(
+                session_type,
+                &target_id,
+                &draft.client_msg_id,
+                draft.content_type,
+                draft.content.into_bytes(),
+                push_param,
+            )
+            .await
+    };
+
+    match send_res {
+        Ok(resp) => {
+            let _ = db.remove_sending_message(&draft.client_msg_id);
+            stored.server_msg_id = resp.server_msg_id;
+            stored.send_time = resp.send_time;
+            stored.status = 2; // Succeeded
+            Ok(FfiMessage::from(stored))
+        }
+        Err(e) => {
+            let _ = db.update_sending_message_status(&draft.client_msg_id, 3); // Failed
+            Err(e)
+        }
+    }
+}
+
+/// 129. 高级历史消息查询（带 lastMinSeq 与 isEnd）
+pub async fn get_advanced_history_message_list(
+    conversation_id: String,
+    start_seq: i64,
+    count: i64,
+) -> Result<FfiAdvancedHistoryResult> {
+    let msgs = get_history_messages(conversation_id, start_seq, count).await?;
+    let last_min_seq = msgs.last().map(|m| m.seq).unwrap_or(0);
+    let is_end = (msgs.len() as i64) < count || last_min_seq <= 1;
+    Ok(FfiAdvancedHistoryResult {
+        message_list: msgs,
+        last_min_seq,
+        is_end,
+    })
+}
+
+/// 130. 高级反向历史消息查询（seq > start_seq 正序）
+pub async fn get_advanced_history_message_list_reverse(
+    conversation_id: String,
+    start_seq: i64,
+    count: i64,
+) -> Result<FfiAdvancedHistoryResult> {
+    let db = get_db().await?;
+    let list = db.list_messages_reverse(&conversation_id, start_seq, count)?;
+    let msgs: Vec<FfiMessage> = list.into_iter().map(FfiMessage::from).collect();
+    let last_min_seq = msgs.last().map(|m| m.seq).unwrap_or(start_seq);
+    let is_end = (msgs.len() as i64) < count;
+    Ok(FfiAdvancedHistoryResult {
+        message_list: msgs,
+        last_min_seq,
+        is_end,
+    })
+}
+
+/// 131. 高级本地消息搜索（支持多关键词、多消息类型、时间范围与分页）
+pub async fn search_local_messages_advanced(
+    conversation_id: Option<String>,
+    keywords: Vec<String>,
+    content_types: Vec<i32>,
+    start_time: i64,
+    end_time: i64,
+    offset: i64,
+    count: i64,
+) -> Result<Vec<FfiMessage>> {
+    let db = get_db().await?;
+    let list = db.search_local_messages_advanced(
+        conversation_id.as_deref(),
+        &keywords,
+        &content_types,
+        start_time,
+        end_time,
+        offset,
+        count,
+    )?;
+    Ok(list.into_iter().map(FfiMessage::from).collect())
+}
+
+/// 132. 按 clientMsgID 列表查找本地消息
+pub async fn find_message_list(
+    conversation_id: String,
+    client_msg_ids: Vec<String>,
+) -> Result<Vec<FfiMessage>> {
+    let db = get_db().await?;
+    let list = db.find_message_list(&conversation_id, &client_msg_ids)?;
+    Ok(list.into_iter().map(FfiMessage::from).collect())
+}
+
+/// 133. 插入单聊消息到本地存储
+pub async fn insert_single_message_to_local_storage(
+    recv_id: String,
+    send_id: String,
+    draft: FfiDraftMessage,
+) -> Result<FfiMessage> {
+    let peer = if send_id == state().read().await.user_id.as_deref().unwrap_or("") {
+        recv_id.clone()
+    } else {
+        send_id.clone()
+    };
+    let conv_id = get_conversation_id_by_session_type(peer, 1).await?;
+    let db = get_db().await?;
+    let seq = -(draft.send_time.abs());
+    let msg = StoredMessage {
+        conversation_id: conv_id,
+        seq,
+        server_msg_id: String::new(),
+        client_msg_id: draft.client_msg_id,
+        send_id,
+        content_type: draft.content_type,
+        content: draft.content,
+        send_time: draft.send_time,
+        status: 2,
+        local_ex: String::new(),
+    };
+    db.insert_local_message(&msg, &recv_id)?;
+    Ok(FfiMessage::from(msg))
+}
+
+/// 134. 插入群聊消息到本地存储
+pub async fn insert_group_message_to_local_storage(
+    group_id: String,
+    send_id: String,
+    draft: FfiDraftMessage,
+) -> Result<FfiMessage> {
+    let conv_id = get_conversation_id_by_session_type(group_id, 3).await?;
+    let db = get_db().await?;
+    let seq = -(draft.send_time.abs());
+    let msg = StoredMessage {
+        conversation_id: conv_id,
+        seq,
+        server_msg_id: String::new(),
+        client_msg_id: draft.client_msg_id,
+        send_id,
+        content_type: draft.content_type,
+        content: draft.content,
+        send_time: draft.send_time,
+        status: 2,
+        local_ex: String::new(),
+    };
+    db.insert_local_message(&msg, "")?;
+    Ok(FfiMessage::from(msg))
+}
+
+/// 135. 设置消息本地扩展字段 localEx
+pub async fn set_message_local_ex(
+    conversation_id: String,
+    seq: i64,
+    local_ex: String,
+) -> Result<()> {
+    let db = get_db().await?;
+    db.set_message_local_ex(&conversation_id, seq, &local_ex)
 }
