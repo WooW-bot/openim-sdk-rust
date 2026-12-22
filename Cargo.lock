@@ -955,6 +955,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "futures-util",
+ "log",
  "md5",
  "openim-protocol",
  "prost",

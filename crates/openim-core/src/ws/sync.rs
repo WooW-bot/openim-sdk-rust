@@ -67,7 +67,7 @@ pub(super) fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &
         ..Default::default()
     };
     if let Err(e) = db.upsert_conversation(&conv, unread_delta) {
-        eprintln!("upsert conversation failed: {e}");
+        log::error!("upsert conversation failed: {e}");
     }
 }
 

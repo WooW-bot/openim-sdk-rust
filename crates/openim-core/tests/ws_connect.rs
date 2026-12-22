@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use openim_core::{
     auth::get_user_token,
-    ws::{Platform, connect},
+    ws::{Platform, SdkType, connect, connect_with_sdk_type},
 };
 
 #[tokio::test]
@@ -56,4 +56,54 @@ async fn test_ws_connect() {
     }
 
     tokio::time::sleep(Duration::from_secs(3)).await;
+}
+
+#[tokio::test]
+async fn test_ws_dual_protocol_js_and_pb() {
+    let api_addr = "http://127.0.0.1:10002";
+    let ws_addr = "ws://127.0.0.1:10001";
+    let user_id = "8214060752";
+    let platform = Platform::Linux;
+
+    let token = get_user_token(api_addr, "openIM123", "imAdmin", user_id, platform)
+        .await
+        .expect("get user token failed");
+
+    for sdk_type in [SdkType::Js, SdkType::Pb] {
+        let db = std::sync::Arc::new(
+            openim_core::db::LocalDb::open(":memory:").expect("open in-memory db failed"),
+        );
+        let client = connect_with_sdk_type(
+            ws_addr,
+            user_id,
+            &token,
+            platform,
+            std::sync::Arc::clone(&db),
+            None,
+            sdk_type,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("ws connect failed for {sdk_type:?}: {e}"));
+
+        assert_eq!(client.sdk_type(), sdk_type);
+
+        let resp = client
+            .send_text_message(
+                "1680356923",
+                &format!("Dual protocol test ({})", sdk_type.as_str()),
+            )
+            .await
+            .unwrap_or_else(|e| panic!("send_text_message failed for {sdk_type:?}: {e}"));
+        println!("[{sdk_type:?}] SendMsgResp: {resp:?}");
+        assert!(!resp.server_msg_id.is_empty());
+
+        let synced = client
+            .sync_messages()
+            .await
+            .unwrap_or_else(|e| panic!("sync_messages failed for {sdk_type:?}: {e}"));
+        println!("[{sdk_type:?}] Synced {synced} messages");
+
+        client.close();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }

@@ -45,9 +45,9 @@ pub(super) fn handle_revoke_notification(
                     });
                 }
             }
-            Err(e) => eprintln!("parse RevokeTips failed: {e}, detail={}", wrapper.detail),
+            Err(e) => log::warn!("parse RevokeTips failed: {e}, detail={}", wrapper.detail),
         },
-        Err(e) => eprintln!(
+        Err(e) => log::warn!(
             "parse Revoke NotifyWrapper failed: {e}, content={}",
             String::from_utf8_lossy(&m.content)
         ),
@@ -131,7 +131,7 @@ pub(super) fn handle_notification_msg(
             let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_conversations_cache(&client, &db_clone, &uid).await {
-                    eprintln!("sync_conversations_cache on notification(1300) failed: {e}");
+                    log::warn!("sync_conversations_cache on notification(1300) failed: {e}");
                 }
                 let _ = tx.send(SdkEvent::Notification {
                     content_type: ct,
@@ -166,7 +166,7 @@ pub(super) fn handle_notification_msg(
             let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_friends_and_blacks(&client, &db_clone, &uid).await {
-                    eprintln!("sync_friends_and_blacks on notification({ct}) failed: {e}");
+                    log::warn!("sync_friends_and_blacks on notification({ct}) failed: {e}");
                 }
                 let mut emitted_details: Vec<String> = Vec::new();
                 if (1201..=1203).contains(&ct) {
@@ -307,7 +307,7 @@ pub(super) fn handle_notification_msg(
             let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_groups_cache(&client, &db_clone, &uid).await {
-                    eprintln!("sync_groups_cache on notification({ct}) failed: {e}");
+                    log::warn!("sync_groups_cache on notification({ct}) failed: {e}");
                 }
                 if let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail)
                     && let Some(g) = v.get("group").filter(|g| g.is_object()) {

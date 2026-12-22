@@ -1,10 +1,13 @@
+pub mod envelope;
 pub mod notification;
 pub mod sync;
 
+pub use envelope::{GeneralWsReq, GeneralWsResp, SdkType};
 pub use sync::{
     sync_all_caches, sync_conversations_cache, sync_friends_and_blacks, sync_group_members_cache,
     sync_groups_cache, sync_requests_cache,
 };
+use envelope::{DecodedWsResp, decode_ws_resp, encode_ws_req};
 use notification::{handle_notification_msg, handle_revoke_notification};
 use sync::update_conv_from_msgs;
 
@@ -20,7 +23,7 @@ use crate::message::{
 };
 use anyhow::Result;
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
 use openim_protocol::openim::sdkws::{
     GetMaxSeqReq, GetMaxSeqResp, MsgData, OfflinePushInfo, PullMessageBySeqsReq,
@@ -28,7 +31,7 @@ use openim_protocol::openim::sdkws::{
     SubUserOnlineStatusTips, UserSendMsgResp,
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -38,7 +41,7 @@ use crate::http::OpenimHttpClient;
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
-type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<GeneralWsResp>>>>;
+type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<DecodedWsResp>>>>;
 type OnlineStatusMap = Arc<Mutex<HashMap<String, Vec<i32>>>>;
 
 /// OpenIM 支持的客户端平台类型（对应 protocol/constant/platform_id_to_name.go）
@@ -101,55 +104,13 @@ pub struct OfflinePushParam {
     pub signal_info: String,
 }
 
-/// 通用 WebSocket 请求信封（JSON 模式）
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeneralWsReq {
-    pub req_identifier: i32,
-    pub token: String,
-    #[serde(rename = "sendID")]
-    pub send_id: String,
-    #[serde(rename = "operationID")]
-    pub operation_id: String,
-    pub msg_incr: String,
-    pub data: String, // Base64 编码后的 Protobuf 字节
-}
-
-fn null_to_empty_string<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
-}
-
-/// 通用 WebSocket 响应信封（JSON 模式）
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeneralWsResp {
-    #[serde(default)]
-    pub req_identifier: i32,
-    #[serde(default)]
-    pub err_code: i32,
-    #[serde(default, deserialize_with = "null_to_empty_string")]
-    pub err_msg: String,
-    #[serde(default, deserialize_with = "null_to_empty_string")]
-    pub msg_incr: String,
-    #[serde(
-        rename = "operationID",
-        default,
-        deserialize_with = "null_to_empty_string"
-    )]
-    pub operation_id: String,
-    #[serde(default, deserialize_with = "null_to_empty_string")]
-    pub data: String,
-}
-
 /// OpenIM WebSocket 长连接客户端，通过内部 mpsc 通道向后台写任务发送消息
 pub struct WsClient {
     user_id: String,
     token: String,
     platform: Platform,
-    tx: mpsc::Sender<String>,
+    sdk_type: SdkType,
+    tx: mpsc::Sender<Vec<u8>>,
     pending: PendingMap,
     db: Arc<LocalDb>,
     event_tx: broadcast::Sender<SdkEvent>,
@@ -178,11 +139,28 @@ pub async fn connect_with_http(
     db: Arc<LocalDb>,
     http: Option<OpenimHttpClient>,
 ) -> Result<WsClient> {
-    let url = build_ws_url(ws_addr, user_id, token, platform)?;
-    println!("Connecting to: {url}");
+    connect_with_sdk_type(ws_addr, user_id, token, platform, db, http, SdkType::default()).await
+}
+
+/// 建立 WebSocket 连接并指定外层信封协议（`SdkType::Js` 或 `SdkType::Pb`）
+pub async fn connect_with_sdk_type(
+    ws_addr: &str,
+    user_id: &str,
+    token: &str,
+    platform: Platform,
+    db: Arc<LocalDb>,
+    http: Option<OpenimHttpClient>,
+    sdk_type: SdkType,
+) -> Result<WsClient> {
+    let url = build_ws_url(ws_addr, user_id, token, platform, sdk_type)?;
+    log::info!("Connecting to: {ws_addr} (sdkType={})", sdk_type.as_str());
 
     let (ws_stream, resp) = connect_async(&url).await?;
-    println!("Connected! HTTP status: {}", resp.status());
+    log::info!(
+        "Connected! HTTP status: {} (sdkType={})",
+        resp.status(),
+        sdk_type.as_str()
+    );
 
     // 拆分为写端(Sink)和读端(Stream)
     let (write, read) = ws_stream.split();
@@ -191,7 +169,7 @@ pub async fn connect_with_http(
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
     let pending_for_read = Arc::clone(&pending);
-    let (tx, mut rx) = mpsc::channel::<String>(32);
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(32);
     let db_for_read = Arc::clone(&db);
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
     let event_tx_for_read = event_tx.clone();
@@ -214,16 +192,16 @@ pub async fn connect_with_http(
             let (mut write, mut read) = match initial_stream.take() {
                 Some(pair) => pair,
                 None => {
-                    println!("Reconnecting in {:?}...", backoff);
+                    log::info!("Reconnecting in {:?}...", backoff);
                     tokio::time::sleep(backoff).await;
                     match connect_async(&url_for_reconn).await {
                         Ok((stream, _)) => {
-                            println!("Reconnected!");
+                            log::info!("Reconnected!");
                             backoff = Duration::from_secs(1);
                             stream.split()
                         }
                         Err(e) => {
-                            eprintln!("Reconnect failed: {e}");
+                            log::warn!("Reconnect failed: {e}");
                             backoff = (backoff * 2).min(Duration::from_secs(30));
                             continue 'outer;
                         }
@@ -244,45 +222,45 @@ pub async fn connect_with_http(
                     msg = read.next() => {
                         match msg {
                             Some(Ok(WsMessage::Binary(bytes))) => {
-                                if handle_binary_msg(&bytes, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref(), Some(&online_for_read)) {
+                                if handle_binary_msg(&bytes, sdk_type, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref(), Some(&online_for_read)) {
                                     kicked = true;
                                     break;
                                 }
                             }
                             Some(Ok(WsMessage::Pong(_))) => {
-                                println!("Recv Pong");
+                                log::debug!("Recv Pong");
                             }
-                            Some(Ok(m)) => println!("Received: {m:?}"),
+                            Some(Ok(m)) => log::debug!("Received: {m:?}"),
                             Some(Err(e)) => {
-                                eprintln!("WebSocket read error: {e}");
+                                log::warn!("WebSocket read error: {e}");
                                 break;
                             }
                             None => {
-                                println!("WebSocket closed by server");
+                                log::info!("WebSocket closed by server");
                                 break;
                             }
                         }
                     }
-                    // 分支 2：接收业务层要发送的 JSON
-                    text = rx.recv() => {
-                        match text {
-                            Some(t) => {
-                                if let Err(e) = write.send(WsMessage::Binary(t.into_bytes())).await {
-                                    eprintln!("WebSocket write error: {e}");
+                    // 分支 2：接收业务层要发送的二进制帧（JSON 或 Protobuf）
+                    payload = rx.recv() => {
+                        match payload {
+                            Some(bytes) => {
+                                if let Err(e) = write.send(WsMessage::Binary(bytes)).await {
+                                    log::warn!("WebSocket write error: {e}");
                                     break;
                                 }
                             }
                             None => {
-                                println!("WsClient dropped, exiting loop");
+                                log::info!("WsClient dropped, exiting loop");
                                 break 'outer;
                             }
                         }
                     }
                     // 分支 3：每 20 秒发一次 Ping 心跳
                     _ = ping_interval.tick() => {
-                        println!("Sending Ping...");
+                        log::debug!("Sending Ping...");
                         if let Err(e) = write.send(WsMessage::Ping(Default::default())).await {
-                            eprintln!("WebSocket ping error: {e}");
+                            log::warn!("WebSocket ping error: {e}");
                             break;
                         }
                     }
@@ -315,6 +293,7 @@ pub async fn connect_with_http(
         user_id: user_id.to_string(),
         token: token.to_string(),
         platform,
+        sdk_type,
         tx,
         pending,
         db,
@@ -326,6 +305,11 @@ pub async fn connect_with_http(
 }
 
 impl WsClient {
+    /// 获取当前长连接使用的外层信封协议类型
+    pub fn sdk_type(&self) -> SdkType {
+        self.sdk_type
+    }
+
     /// 主动关闭长连接并停止后台重连任务（用于 logout）
     pub fn close(&self) {
         let _ = self.shutdown_tx.send(true);
@@ -365,22 +349,22 @@ impl WsClient {
         self.event_tx.subscribe()
     }
 
-    /// 通用 WebSocket RPC 请求：打包 GeneralWsReq -> oneshot 等待回包 -> Base64 解码出 Protobuf 字节
+    /// 通用 WebSocket RPC 请求：按 `sdk_type` 打包外层信封 -> oneshot 等待回包 -> 返回内层 Protobuf 字节
     async fn send_ws_request(&self, req_identifier: i32, pb_bytes: Vec<u8>) -> Result<Vec<u8>> {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
         let msg_incr = format!("rust_{now_ms}_{seq}");
+        let operation_id = format!("op_{now_ms}_{seq}");
 
-        let req = GeneralWsReq {
+        let payload = encode_ws_req(
+            self.sdk_type,
             req_identifier,
-            token: self.token.clone(),
-            send_id: self.user_id.clone(),
-            operation_id: format!("op_{now_ms}_{seq}"),
-            msg_incr: msg_incr.clone(),
-            data: STANDARD.encode(pb_bytes),
-        };
-
-        let json = serde_json::to_string(&req)?;
+            &self.token,
+            &self.user_id,
+            &operation_id,
+            &msg_incr,
+            pb_bytes,
+        )?;
 
         // 1. 先在 pending 表登记一次性通道（必须在发送前登记）
         let (resp_tx, resp_rx) = oneshot::channel();
@@ -390,7 +374,7 @@ impl WsClient {
             .insert(msg_incr.clone(), resp_tx);
 
         // 2. 发送请求；发送失败时清理残留条目
-        if let Err(e) = self.tx.send(json).await {
+        if let Err(e) = self.tx.send(payload).await {
             self.pending.lock().unwrap().remove(&msg_incr);
             return Err(e.into());
         }
@@ -411,11 +395,7 @@ impl WsClient {
         if resp.err_code != 0 {
             anyhow::bail!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
         }
-        if resp.data.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        Ok(STANDARD.decode(&resp.data)?)
+        Ok(resp.data)
     }
 
     /// 使用自定义 client_msg_id 与可选离线推送配置发送消息（用于两段式 Create + Send）
@@ -879,13 +859,19 @@ struct WsConnArgs<'a> {
 }
 
 /// 构造握手 URL: ws://127.0.0.1:10001/?v=<base64>
-fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -> Result<String> {
+fn build_ws_url(
+    ws_addr: &str,
+    user_id: &str,
+    token: &str,
+    platform: Platform,
+    sdk_type: SdkType,
+) -> Result<String> {
     let args = WsConnArgs {
         user_id,
         token,
         platform_id: platform as i32,
         operation_id: "rust_sdk_init",
-        sdk_type: "js", // 关键：告诉网关使用 JsonEncoder
+        sdk_type: sdk_type.as_str(),
     };
     let json_bytes = serde_json::to_vec(&args)?;
     let encoded = URL_SAFE_NO_PAD.encode(json_bytes);
@@ -894,9 +880,11 @@ fn build_ws_url(ws_addr: &str, user_id: &str, token: &str, platform: Platform) -
     Ok(format!("{base}/?v={encoded}"))
 }
 
-/// 解析网关发来的 Binary JSON 帧并按 req_identifier 分发处理
+/// 解析网关发来的 Binary 帧（JSON 或 Protobuf）并按 req_identifier 分发处理
+#[allow(clippy::too_many_arguments)]
 fn handle_binary_msg(
     bytes: &[u8],
+    sdk_type: SdkType,
     pending: &PendingMap,
     db: &Arc<LocalDb>,
     event_tx: &broadcast::Sender<SdkEvent>,
@@ -904,11 +892,11 @@ fn handle_binary_msg(
     http: Option<&OpenimHttpClient>,
     online_statuses: Option<&OnlineStatusMap>,
 ) -> bool {
-    // 1. 解外层 JSON 信封
-    let resp: GeneralWsResp = match serde_json::from_slice(bytes) {
+    // 1. 按协议类型解外层信封
+    let resp = match decode_ws_resp(sdk_type, bytes) {
         Ok(r) => r,
         Err(e) => {
-            eprintln!("parse GeneralWsResp failed: {e}");
+            log::warn!("parse ws response failed ({sdk_type:?}): {e}");
             return false;
         }
     };
@@ -921,7 +909,7 @@ fn handle_binary_msg(
 
     // 2. 检查服务端业务错误码（1501..=1506 为 Token 失效/过期/被踢错误）
     if resp.err_code != 0 {
-        eprintln!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
+        log::warn!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
         if (1501..=1506).contains(&resp.err_code) {
             let _ = event_tx.send(SdkEvent::UserTokenExpired);
             return true;
@@ -938,23 +926,16 @@ fn handle_binary_msg(
         return false;
     }
 
-    // 3. Base64 解码出内层 Protobuf 字节
-    let pb_bytes = match STANDARD.decode(&resp.data) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("base64 decode failed: {e}");
-            return false;
-        }
-    };
+    let pb_bytes = resp.data;
 
-    // 4. 按 req_identifier 解码对应的 Protobuf 结构体
+    // 3. 按 req_identifier 解码对应的 Protobuf 结构体
     match resp.req_identifier {
         1003 => match UserSendMsgResp::decode(pb_bytes.as_slice()) {
-            Ok(r) => println!(
+            Ok(r) => log::debug!(
                 "SendMsg OK -> server_msg_id={}, client_msg_id={}",
                 r.server_msg_id, r.client_msg_id
             ),
-            Err(e) => eprintln!("decode UserSendMsgResp failed: {e}"),
+            Err(e) => log::warn!("decode UserSendMsgResp failed: {e}"),
         },
         2001 => match PushMessages::decode(pb_bytes.as_slice()) {
             Ok(push) => {
@@ -963,7 +944,7 @@ fn handle_binary_msg(
                         pull.msgs.iter().filter(|m| m.seq > 0).cloned().collect();
                     if !persist_msgs.is_empty() {
                         if let Err(e) = db.save_messages(conv_id, &persist_msgs) {
-                            eprintln!("save push msgs failed: {e}");
+                            log::error!("save push msgs failed: {e}");
                         }
                         if let Some(max_seq) = persist_msgs.iter().map(|m| m.seq).max() {
                             let cur = db.get_conv_seq(conv_id).unwrap_or(0);
@@ -989,7 +970,7 @@ fn handle_binary_msg(
                             status: 2,
                             local_ex: String::new(),
                         }));
-                        println!(
+                        log::debug!(
                             "PushMsg [conv={conv_id} seq={}] from={} content={}",
                             m.seq,
                             m.send_id,
@@ -1005,7 +986,7 @@ fn handle_binary_msg(
                         }
                     }
                     for m in &pull.msgs {
-                        println!(
+                        log::debug!(
                             "PushNotify [conv={conv_id} seq={} ct={}] from={} content={}",
                             m.seq,
                             m.content_type,
@@ -1016,7 +997,7 @@ fn handle_binary_msg(
                     }
                 }
             }
-            Err(e) => eprintln!("decode PushMessages failed: {e}"),
+            Err(e) => log::warn!("decode PushMessages failed: {e}"),
         },
         2002 => {
             let _ = event_tx.send(SdkEvent::KickedOffline);
@@ -1036,9 +1017,9 @@ fn handle_binary_msg(
                     });
                 }
             }
-            Err(e) => eprintln!("decode SubUserOnlineStatusTips failed: {e}"),
+            Err(e) => log::warn!("decode SubUserOnlineStatusTips failed: {e}"),
         },
-        other => println!("Unhandled req_identifier={other}"),
+        other => log::debug!("Unhandled req_identifier={other}"),
     }
     false
 }
@@ -1160,13 +1141,14 @@ mod tests {
         let (tx, mut rx) = broadcast::channel::<SdkEvent>(8);
 
         let err_frame = br#"{"reqIdentifier":2001,"errCode":1501,"errMsg":"token expired","msgIncr":"m1","operationID":"op1","data":""}"#;
-        let should_stop = handle_binary_msg(err_frame, &pending, &db, &tx, "u1", None, None);
+        let should_stop = handle_binary_msg(err_frame, SdkType::Js, &pending, &db, &tx, "u1", None, None);
         assert!(should_stop);
         assert!(matches!(rx.try_recv().unwrap(), SdkEvent::UserTokenExpired));
     }
 
     #[test]
     fn push_notification_msgs_handles_revoke() {
+        use base64::engine::general_purpose::STANDARD;
         use openim_protocol::openim::sdkws::PullMsgs;
 
         let db = Arc::new(LocalDb::open(":memory:").unwrap());
@@ -1209,6 +1191,7 @@ mod tests {
         });
         let should_stop = handle_binary_msg(
             frame.to_string().as_bytes(),
+            SdkType::Js,
             &pending,
             &db,
             &tx,
@@ -1231,12 +1214,80 @@ mod tests {
     }
 
     #[test]
-    fn general_ws_resp_handles_null_strings() {
-        let json = br#"{"reqIdentifier":1003,"errCode":0,"errMsg":null,"msgIncr":"1","operationID":null,"data":null}"#;
-        let resp: GeneralWsResp = serde_json::from_slice(json).unwrap();
-        assert_eq!(resp.req_identifier, 1003);
-        assert_eq!(resp.err_msg, "");
-        assert_eq!(resp.operation_id, "");
-        assert_eq!(resp.data, "");
+    fn handle_binary_msg_pb_revoke_notification_updates_db_and_emits_event() {
+        use openim_protocol::openim::sdkws::{PullMsgs, PushMessages};
+
+        let db = Arc::new(LocalDb::open(":memory:").unwrap());
+        db.save_messages(
+            "sg_1602698498",
+            &[MsgData {
+                send_id: "1680356923".into(),
+                seq: 8,
+                content_type: 101,
+                content: br#"{"content":"456"}"#.to_vec(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+
+        let mut push = PushMessages::default();
+        push.notification_msgs.insert(
+            "n_8214060752".into(),
+            PullMsgs {
+                msgs: vec![MsgData {
+                    content_type: content_type::REVOKE_NOTIFICATION,
+                    seq: 1,
+                    content: br#"{"detail":"{\"conversationID\":\"sg_1602698498\",\"seq\":8,\"revokerUserID\":\"1680356923\"}"}"#.to_vec(),
+                    ..Default::default()
+                }],
+                is_end: true,
+                end_seq: 1,
+            },
+        );
+        let frame = openim_protocol::openim::sdkws::WsResp {
+            req_identifier: 2001,
+            msg_incr: "push-pb-1".into(),
+            operation_id: "op-pb-1".into(),
+            err_code: 0,
+            err_msg: String::new(),
+            data: push.encode_to_vec(),
+        };
+        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let (tx, mut rx) = broadcast::channel(8);
+        let should_stop = handle_binary_msg(
+            &frame.encode_to_vec(),
+            SdkType::Pb,
+            &pending,
+            &db,
+            &tx,
+            "8214060752",
+            None,
+            None,
+        );
+        assert!(!should_stop);
+        assert_eq!(
+            db.get_message_by_seq("sg_1602698498", 8)
+                .unwrap()
+                .unwrap()
+                .content_type,
+            2101
+        );
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            SdkEvent::MsgRevoked { seq: 8, .. }
+        ));
+    }
+
+    #[test]
+    fn build_ws_url_includes_selected_sdk_type() {
+        let url_js = build_ws_url("ws://127.0.0.1:10001", "u1", "t1", Platform::Ios, SdkType::Js).unwrap();
+        let url_pb = build_ws_url("ws://127.0.0.1:10001", "u1", "t1", Platform::Ios, SdkType::Pb).unwrap();
+        let decode_v = |url: &str| -> String {
+            let v = url.split("?v=").nth(1).unwrap();
+            let raw = URL_SAFE_NO_PAD.decode(v).unwrap();
+            String::from_utf8(raw).unwrap()
+        };
+        assert!(decode_v(&url_js).contains(r#""sdkType":"js""#));
+        assert!(decode_v(&url_pb).contains(r#""sdkType":"pb""#));
     }
 }
