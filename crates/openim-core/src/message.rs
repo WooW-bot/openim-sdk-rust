@@ -63,7 +63,30 @@ pub mod content_type {
     pub const DELETE_MSGS_NOTIFICATION: i32 = 2102;
     pub const SIGNAL_HAS_READ_RECEIPT: i32 = 2150;
     pub const HAS_READ_RECEIPT: i32 = 2200;
+
+    pub const fn is_friend_notification(ct: i32) -> bool {
+        ct >= FRIEND_APPLICATION_APPROVED && ct <= FRIENDS_INFO_UPDATE
+    }
+
+    pub const fn is_group_notification(ct: i32) -> bool {
+        ct >= GROUP_CREATED && ct <= GROUP_INFO_SET_NAME
+    }
     pub const STREAM_MSG_NOTIFICATION: i32 = 2500;
+}
+
+/// OpenIM 会话类型常量
+pub mod session_type {
+    pub const SINGLE: i32 = 1;
+    pub const GROUP: i32 = 2;
+    pub const SUPER_GROUP: i32 = 3;
+    pub const NOTIFICATION: i32 = 4;
+}
+
+/// OpenIM 消息发送状态常量
+pub mod msg_status {
+    pub const SENDING: i32 = 1;
+    pub const SUCCEEDED: i32 = 2;
+    pub const FAILED: i32 = 3;
 }
 
 pub mod group_at_type {
@@ -388,7 +411,7 @@ pub enum MessageContent {
     Location(LocationElem),
     Custom(CustomElem),
     Typing(TypingElem),
-    Quote(QuoteElem),
+    Quote(Box<QuoteElem>),
     Face(FaceElem),
     AdvancedText(AdvancedTextElem),
     MarkdownText(TextElem),
@@ -466,7 +489,7 @@ pub fn parse_message_content(ct: i32, raw: &str) -> MessageContent {
                 raw: raw.to_string(),
             }),
         content_type::QUOTE => serde_json::from_str::<QuoteElem>(raw)
-            .map(MessageContent::Quote)
+            .map(|e| MessageContent::Quote(Box::new(e)))
             .unwrap_or_else(|_| MessageContent::Unknown {
                 content_type: ct,
                 raw: raw.to_string(),

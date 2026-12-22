@@ -1,0 +1,507 @@
+use anyhow::Result;
+use openim_protocol::openim::sdkws::MsgData;
+use rusqlite::{OptionalExtension, params};
+
+use super::{LocalDb, StoredMessage, row_to_stored_message};
+
+impl LocalDb {
+    pub fn save_messages(&self, conversation_id: &str, msgs: &[MsgData]) -> Result<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT OR IGNORE INTO local_messages
+                 (conversation_id, seq, server_msg_id, client_msg_id, send_id, recv_id, content_type, content, send_time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )?;
+            for m in msgs {
+                let content_str = String::from_utf8_lossy(&m.content);
+                stmt.execute(params![
+                    conversation_id,
+                    m.seq,
+                    m.server_msg_id,
+                    m.client_msg_id,
+                    m.send_id,
+                    m.recv_id,
+                    m.content_type,
+                    content_str.as_ref(),
+                    m.send_time,
+                ])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 查询某会话本地最近的 limit 条消息（按 send_time 倒序，兼容本地负 seq 通话记录）
+    pub fn list_messages(&self, conversation_id: &str, limit: i64) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1
+             ORDER BY send_time DESC, seq DESC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![conversation_id, limit], row_to_stored_message)?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 查询某会话指定 seq 的单条消息
+    pub fn get_message_by_seq(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+    ) -> Result<Option<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1 AND seq = ?2
+             LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![conversation_id, seq], row_to_stored_message)?;
+        match rows.next() {
+            Some(row) => Ok(Some(row?)),
+            None => Ok(None),
+        }
+    }
+
+    /// 分页查询历史消息（start_seq == 0 时从最新消息开始；否则按锚点时间与 seq 向前分页）
+    pub fn list_messages_before(
+        &self,
+        conversation_id: &str,
+        start_seq: i64,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        if start_seq == 0 {
+            return self.list_messages(conversation_id, limit);
+        }
+        let conn = self.lock_conn()?;
+        let anchor_time: Option<i64> = conn
+            .query_row(
+                "SELECT send_time FROM local_messages WHERE conversation_id = ?1 AND seq = ?2 LIMIT 1",
+                params![conversation_id, start_seq],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut list = Vec::new();
+        if let Some(t) = anchor_time {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND (send_time < ?2 OR (send_time = ?2 AND seq < ?3))
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT ?4",
+            )?;
+            let rows = stmt.query_map(
+                params![conversation_id, t, start_seq, limit],
+                row_to_stored_message,
+            )?;
+            for item in rows {
+                list.push(item?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND seq >= 0 AND seq < ?2
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(
+                params![conversation_id, start_seq, limit],
+                row_to_stored_message,
+            )?;
+            for item in rows {
+                list.push(item?);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 标记指定会话的消息为本地已读（写入 local_ex.isRead = true），返回受影响的 client_msg_id 列表
+    pub fn mark_messages_read_local(
+        &self,
+        conversation_id: &str,
+        send_id_filter: Option<&str>,
+        has_read_seq: i64,
+        seqs: &[i64],
+    ) -> Result<Vec<String>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT seq, client_msg_id, send_id, local_ex FROM local_messages WHERE conversation_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![conversation_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut to_update: Vec<(i64, String, String)> = Vec::new();
+        for row in rows {
+            let (seq, client_msg_id, send_id, local_ex) = row?;
+            if let Some(uid) = send_id_filter
+                && send_id != uid {
+                    continue;
+                }
+            let matched = (has_read_seq > 0 && seq <= has_read_seq) || seqs.contains(&seq);
+            if !matched {
+                continue;
+            }
+            let mut map =
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&local_ex)
+                    .unwrap_or_default();
+            if map.get("isRead").and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
+            map.insert("isRead".to_string(), serde_json::Value::Bool(true));
+            let new_local_ex = serde_json::Value::Object(map).to_string();
+            to_update.push((seq, client_msg_id, new_local_ex));
+        }
+        drop(stmt);
+
+        let mut updated_ids = Vec::with_capacity(to_update.len());
+        for (seq, client_msg_id, new_local_ex) in to_update {
+            conn.execute(
+                "UPDATE local_messages SET local_ex = ?3 WHERE conversation_id = ?1 AND seq = ?2",
+                params![conversation_id, seq, new_local_ex],
+            )?;
+            updated_ids.push(client_msg_id);
+        }
+        Ok(updated_ids)
+    }
+
+    /// 删除本地指定会话的单条消息
+    pub fn delete_message(&self, conversation_id: &str, seq: i64) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq],
+        )?;
+        let latest: Option<(String, i32, i64)> = conn
+            .query_row(
+                "SELECT content, content_type, send_time FROM local_messages
+                 WHERE conversation_id = ?1
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT 1",
+                params![conversation_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match latest {
+            Some((content, content_type, send_time)) => {
+                conn.execute(
+                    "UPDATE local_conversations
+                     SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
+                     WHERE conversation_id = ?1",
+                    params![conversation_id, content, content_type, send_time],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "UPDATE local_conversations
+                     SET latest_msg = '', latest_msg_content_type = 0
+                     WHERE conversation_id = ?1",
+                    params![conversation_id],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 清空指定会话的本地消息并重置会话摘要
+    pub fn clear_conversation_messages(&self, conversation_id: &str) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        conn.execute(
+            "UPDATE local_conversations
+             SET latest_msg = '', latest_msg_content_type = 0, unread_count = 0
+             WHERE conversation_id = ?1",
+            params![conversation_id],
+        )?;
+        Ok(())
+    }
+
+    /// 按关键词搜索本地消息（conversation_id 为 None 时搜索全部会话）
+    pub fn search_messages(
+        &self,
+        conversation_id: Option<&str>,
+        keyword: &str,
+        limit: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let pattern = format!("%{keyword}%");
+        let mut list = Vec::new();
+        if let Some(conv_id) = conversation_id {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND content LIKE ?2
+                 ORDER BY send_time DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(params![conv_id, pattern, limit], row_to_stored_message)?;
+            for item in rows {
+                list.push(item?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE content LIKE ?1
+                 ORDER BY send_time DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, limit], row_to_stored_message)?;
+            for item in rows {
+                list.push(item?);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 写入发送中消息队列（两段式发送第 1 步）
+    pub fn insert_sending_message(
+        &self,
+        msg: &StoredMessage,
+        recv_id: &str,
+        group_id: &str,
+        session_type: i32,
+    ) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT OR REPLACE INTO local_sending_messages
+             (client_msg_id, conversation_id, send_id, recv_id, group_id, session_type,
+              content_type, content, status, send_time, local_ex)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                msg.client_msg_id,
+                msg.conversation_id,
+                msg.send_id,
+                recv_id,
+                group_id,
+                session_type,
+                msg.content_type,
+                msg.content,
+                msg.status,
+                msg.send_time,
+                msg.local_ex,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 更新发送中消息状态（1=Sending, 2=Succeeded, 3=Failed）
+    pub fn update_sending_message_status(&self, client_msg_id: &str, status: i32) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE local_sending_messages SET status = ?2 WHERE client_msg_id = ?1",
+            params![client_msg_id, status],
+        )?;
+        Ok(())
+    }
+
+    /// 从发送中队列移除已成功发送的消息
+    pub fn remove_sending_message(&self, client_msg_id: &str) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM local_sending_messages WHERE client_msg_id = ?1",
+            params![client_msg_id],
+        )?;
+        Ok(())
+    }
+
+    /// 插入本地消息（用于 insertSingleMessageToLocalStorage / insertGroupMessageToLocalStorage）
+    pub fn insert_local_message(&self, msg: &StoredMessage, recv_id: &str) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT OR REPLACE INTO local_messages
+             (conversation_id, seq, server_msg_id, client_msg_id, send_id, recv_id, content_type, content, send_time, status, local_ex)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                msg.conversation_id,
+                msg.seq,
+                msg.server_msg_id,
+                msg.client_msg_id,
+                msg.send_id,
+                recv_id,
+                msg.content_type,
+                msg.content,
+                msg.send_time,
+                msg.status,
+                msg.local_ex,
+            ],
+        )?;
+        conn.execute(
+            "UPDATE local_conversations
+             SET latest_msg = ?2,
+                 latest_msg_content_type = ?3,
+                 latest_msg_send_time = ?4,
+                 is_hidden = 0
+             WHERE conversation_id = ?1 AND latest_msg_send_time <= ?4",
+            params![
+                msg.conversation_id,
+                msg.content,
+                msg.content_type,
+                msg.send_time,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// 设置指定消息的本地扩展字段 localEx
+    pub fn set_message_local_ex(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+        local_ex: &str,
+    ) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE local_messages SET local_ex = ?3 WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq, local_ex],
+        )?;
+        Ok(())
+    }
+
+    /// 反向分页查询历史消息（seq > start_seq 按时间正序）
+    pub fn list_messages_reverse(
+        &self,
+        conversation_id: &str,
+        start_seq: i64,
+        count: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1 AND seq > ?2
+             ORDER BY seq ASC
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(
+            params![conversation_id, start_seq, count],
+            row_to_stored_message,
+        )?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    /// 按 clientMsgID 列表查找本地消息
+    pub fn find_message_list(
+        &self,
+        conversation_id: &str,
+        client_msg_ids: &[String],
+    ) -> Result<Vec<StoredMessage>> {
+        if client_msg_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE conversation_id = ?1 AND client_msg_id = ?2
+             LIMIT 1",
+        )?;
+        let mut list = Vec::new();
+        for cid in client_msg_ids {
+            if let Some(m) = stmt
+                .query_row(params![conversation_id, cid], row_to_stored_message)
+                .optional()?
+            {
+                list.push(m);
+            }
+        }
+        Ok(list)
+    }
+
+    /// 高级本地消息搜索（支持按会话、多关键词、多消息类型、时间范围与分页过滤）
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_local_messages_advanced(
+        &self,
+        conversation_id: Option<&str>,
+        keywords: &[String],
+        content_types: &[i32],
+        start_time: i64,
+        end_time: i64,
+        offset: i64,
+        count: i64,
+    ) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let end = if end_time <= 0 { i64::MAX } else { end_time };
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_messages
+             WHERE send_time >= ?1 AND send_time <= ?2
+             ORDER BY send_time DESC",
+        )?;
+        let rows = stmt.query_map(params![start_time, end], row_to_stored_message)?;
+        let mut matched = Vec::new();
+        for item in rows {
+            let m = item?;
+            if let Some(cid) = conversation_id
+                && m.conversation_id != cid {
+                    continue;
+                }
+            if !content_types.is_empty() && !content_types.contains(&m.content_type) {
+                continue;
+            }
+            if !keywords.is_empty() && !keywords.iter().any(|k| m.content.contains(k)) {
+                continue;
+            }
+            matched.push(m);
+        }
+        let start_idx = offset.max(0) as usize;
+        let take_n = count.max(0) as usize;
+        Ok(matched.into_iter().skip(start_idx).take(take_n).collect())
+    }
+
+    /// 将本地指定消息标记为已撤回（content_type = 2101），若为会话最新消息则同步更新会话摘要
+    pub fn mark_message_revoked(
+        &self,
+        conversation_id: &str,
+        seq: i64,
+        revoker_id: &str,
+    ) -> Result<()> {
+        let conn = self.lock_conn()?;
+        let content = serde_json::json!({ "revokerUserID": revoker_id }).to_string();
+        conn.execute(
+            "UPDATE local_messages
+             SET content_type = 2101, content = ?3
+             WHERE conversation_id = ?1 AND seq = ?2",
+            params![conversation_id, seq, content],
+        )?;
+
+        let latest_seq: Option<i64> = conn
+            .query_row(
+                "SELECT MAX(seq) FROM local_messages WHERE conversation_id = ?1",
+                params![conversation_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if latest_seq == Some(seq) {
+            conn.execute(
+                "UPDATE local_conversations
+                 SET latest_msg = ?2, latest_msg_content_type = 2101
+                 WHERE conversation_id = ?1",
+                params![conversation_id, content],
+            )?;
+        }
+        Ok(())
+    }
+}
