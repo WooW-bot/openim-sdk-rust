@@ -4,6 +4,8 @@ use anyhow::Result;
 use openim_protocol::openim::sdkws::MsgData;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::message::group_at_type;
+
 /// 本地 SQLite 存储封装（用 Mutex 包装以支持多线程安全访问）
 pub struct LocalDb {
     conn: Mutex<Connection>,
@@ -84,6 +86,8 @@ pub struct StoredGroup {
     pub group_name: String,
     pub face_url: String,
     pub member_count: u32,
+    pub owner_user_id: String,
+    pub notification: String,
 }
 
 /// 本地缓存的黑名单结构
@@ -217,7 +221,9 @@ impl LocalDb {
                 group_id TEXT PRIMARY KEY,
                 group_name TEXT NOT NULL,
                 face_url TEXT NOT NULL,
-                member_count INTEGER NOT NULL DEFAULT 0
+                member_count INTEGER NOT NULL DEFAULT 0,
+                owner_user_id TEXT NOT NULL DEFAULT '',
+                notification TEXT NOT NULL DEFAULT ''
             );
             CREATE TABLE IF NOT EXISTS local_blacks (
                 user_id TEXT PRIMARY KEY,
@@ -316,6 +322,30 @@ impl LocalDb {
             "ALTER TABLE local_messages ADD COLUMN local_ex TEXT NOT NULL DEFAULT ''",
             [],
         );
+        if conn
+            .execute(
+                "ALTER TABLE local_groups ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .is_ok()
+        {
+            let _ = conn.execute(
+                "DELETE FROM local_version_sync WHERE table_name = 'groups'",
+                [],
+            );
+        }
+        if conn
+            .execute(
+                "ALTER TABLE local_groups ADD COLUMN notification TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .is_ok()
+        {
+            let _ = conn.execute(
+                "DELETE FROM local_version_sync WHERE table_name = 'groups'",
+                [],
+            );
+        }
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -326,8 +356,8 @@ impl LocalDb {
         let conn = self.conn.lock().unwrap();
         conn.execute(
             "INSERT INTO local_conversations
-             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time, unread_count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             (conversation_id, conversation_type, peer_id, latest_msg, latest_msg_content_type, latest_msg_send_time, unread_count, group_at_type)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(conversation_id) DO UPDATE SET
                latest_msg = CASE
                  WHEN excluded.latest_msg_send_time >= local_conversations.latest_msg_send_time
@@ -337,6 +367,12 @@ impl LocalDb {
                  THEN excluded.latest_msg_content_type ELSE local_conversations.latest_msg_content_type END,
                latest_msg_send_time = MAX(local_conversations.latest_msg_send_time, excluded.latest_msg_send_time),
                unread_count = local_conversations.unread_count + excluded.unread_count,
+               group_at_type = CASE
+                 WHEN excluded.group_at_type = ?9 THEN local_conversations.group_at_type
+                 WHEN local_conversations.group_at_type = ?12 OR excluded.group_at_type = ?12 THEN ?12
+                 WHEN (local_conversations.group_at_type = ?10 AND excluded.group_at_type = ?11)
+                   OR (local_conversations.group_at_type = ?11 AND excluded.group_at_type = ?10) THEN ?12
+                 ELSE excluded.group_at_type END,
                is_hidden = 0",
             params![
                 conv.conversation_id,
@@ -346,6 +382,11 @@ impl LocalDb {
                 conv.latest_msg_content_type,
                 conv.latest_msg_send_time,
                 unread_delta,
+                conv.group_at_type,
+                group_at_type::AT_NORMAL,
+                group_at_type::AT_ME,
+                group_at_type::AT_ALL,
+                group_at_type::AT_ALL_AT_ME,
             ],
         )?;
         Ok(())
@@ -452,14 +493,14 @@ impl LocalDb {
         Ok(())
     }
 
-    /// 查询某会话本地最近的 limit 条消息
+    /// 查询某会话本地最近的 limit 条消息（按 send_time 倒序，兼容本地负 seq 通话记录）
     pub fn list_messages(&self, conversation_id: &str, limit: i64) -> Result<Vec<StoredMessage>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
              FROM local_messages
              WHERE conversation_id = ?1
-             ORDER BY seq DESC
+             ORDER BY send_time DESC, seq DESC
              LIMIT ?2",
         )?;
         let rows = stmt.query_map(params![conversation_id, limit], row_to_stored_message)?;
@@ -490,30 +531,112 @@ impl LocalDb {
         }
     }
 
-    /// 分页查询历史消息（start_seq <= 0 时从最新消息开始；否则查 seq < start_seq 的消息）
+    /// 分页查询历史消息（start_seq == 0 时从最新消息开始；否则按锚点时间与 seq 向前分页）
     pub fn list_messages_before(
         &self,
         conversation_id: &str,
         start_seq: i64,
         limit: i64,
     ) -> Result<Vec<StoredMessage>> {
-        if start_seq <= 0 {
+        if start_seq == 0 {
             return self.list_messages(conversation_id, limit);
         }
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
-             FROM local_messages
-             WHERE conversation_id = ?1 AND seq < ?2
-             ORDER BY seq DESC
-             LIMIT ?3",
-        )?;
-        let rows = stmt.query_map(params![conversation_id, start_seq, limit], row_to_stored_message)?;
+        let anchor_time: Option<i64> = conn
+            .query_row(
+                "SELECT send_time FROM local_messages WHERE conversation_id = ?1 AND seq = ?2 LIMIT 1",
+                params![conversation_id, start_seq],
+                |r| r.get(0),
+            )
+            .optional()?;
         let mut list = Vec::new();
-        for item in rows {
-            list.push(item?);
+        if let Some(t) = anchor_time {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND (send_time < ?2 OR (send_time = ?2 AND seq < ?3))
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT ?4",
+            )?;
+            let rows = stmt.query_map(
+                params![conversation_id, t, start_seq, limit],
+                row_to_stored_message,
+            )?;
+            for item in rows {
+                list.push(item?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT conversation_id, seq, server_msg_id, client_msg_id, send_id, content_type, content, send_time, status, local_ex
+                 FROM local_messages
+                 WHERE conversation_id = ?1 AND seq >= 0 AND seq < ?2
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT ?3",
+            )?;
+            let rows = stmt.query_map(
+                params![conversation_id, start_seq, limit],
+                row_to_stored_message,
+            )?;
+            for item in rows {
+                list.push(item?);
+            }
         }
         Ok(list)
+    }
+
+    /// 标记指定会话的消息为本地已读（写入 local_ex.isRead = true），返回受影响的 client_msg_id 列表
+    pub fn mark_messages_read_local(
+        &self,
+        conversation_id: &str,
+        send_id_filter: Option<&str>,
+        has_read_seq: i64,
+        seqs: &[i64],
+    ) -> Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT seq, client_msg_id, send_id, local_ex FROM local_messages WHERE conversation_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![conversation_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+
+        let mut to_update: Vec<(i64, String, String)> = Vec::new();
+        for row in rows {
+            let (seq, client_msg_id, send_id, local_ex) = row?;
+            if let Some(uid) = send_id_filter
+                && send_id != uid {
+                    continue;
+                }
+            let matched = (has_read_seq > 0 && seq <= has_read_seq) || seqs.contains(&seq);
+            if !matched {
+                continue;
+            }
+            let mut map =
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&local_ex)
+                    .unwrap_or_default();
+            if map.get("isRead").and_then(|v| v.as_bool()) == Some(true) {
+                continue;
+            }
+            map.insert("isRead".to_string(), serde_json::Value::Bool(true));
+            let new_local_ex = serde_json::Value::Object(map).to_string();
+            to_update.push((seq, client_msg_id, new_local_ex));
+        }
+        drop(stmt);
+
+        let mut updated_ids = Vec::with_capacity(to_update.len());
+        for (seq, client_msg_id, new_local_ex) in to_update {
+            conn.execute(
+                "UPDATE local_messages SET local_ex = ?3 WHERE conversation_id = ?1 AND seq = ?2",
+                params![conversation_id, seq, new_local_ex],
+            )?;
+            updated_ids.push(client_msg_id);
+        }
+        Ok(updated_ids)
     }
 
     /// 删除本地指定会话的单条消息
@@ -523,6 +646,34 @@ impl LocalDb {
             "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
             params![conversation_id, seq],
         )?;
+        let latest: Option<(String, i32, i64)> = conn
+            .query_row(
+                "SELECT content, content_type, send_time FROM local_messages
+                 WHERE conversation_id = ?1
+                 ORDER BY send_time DESC, seq DESC
+                 LIMIT 1",
+                params![conversation_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match latest {
+            Some((content, content_type, send_time)) => {
+                conn.execute(
+                    "UPDATE local_conversations
+                     SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
+                     WHERE conversation_id = ?1",
+                    params![conversation_id, content, content_type, send_time],
+                )?;
+            }
+            None => {
+                conn.execute(
+                    "UPDATE local_conversations
+                     SET latest_msg = '', latest_msg_content_type = 0
+                     WHERE conversation_id = ?1",
+                    params![conversation_id],
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -652,6 +803,20 @@ impl LocalDb {
                 msg.local_ex,
             ],
         )?;
+        conn.execute(
+            "UPDATE local_conversations
+             SET latest_msg = ?2,
+                 latest_msg_content_type = ?3,
+                 latest_msg_send_time = ?4,
+                 is_hidden = 0
+             WHERE conversation_id = ?1 AND latest_msg_send_time <= ?4",
+            params![
+                msg.conversation_id,
+                msg.content,
+                msg.content_type,
+                msg.send_time,
+            ],
+        )?;
         Ok(())
     }
 
@@ -685,7 +850,10 @@ impl LocalDb {
              ORDER BY seq ASC
              LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![conversation_id, start_seq, count], row_to_stored_message)?;
+        let rows = stmt.query_map(
+            params![conversation_id, start_seq, count],
+            row_to_stored_message,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -744,11 +912,10 @@ impl LocalDb {
         let mut matched = Vec::new();
         for item in rows {
             let m = item?;
-            if let Some(cid) = conversation_id {
-                if m.conversation_id != cid {
+            if let Some(cid) = conversation_id
+                && m.conversation_id != cid {
                     continue;
                 }
-            }
             if !content_types.is_empty() && !content_types.contains(&m.content_type) {
                 continue;
             }
@@ -885,15 +1052,17 @@ impl LocalDb {
         tx.execute("DELETE FROM local_groups", [])?;
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO local_groups (group_id, group_name, face_url, member_count)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO local_groups (group_id, group_name, face_url, member_count, owner_user_id, notification)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             for g in groups {
                 stmt.execute(params![
                     g.group_id,
                     g.group_name,
                     g.face_url,
-                    g.member_count as i64
+                    g.member_count as i64,
+                    g.owner_user_id,
+                    g.notification
                 ])?;
             }
         }
@@ -905,7 +1074,7 @@ impl LocalDb {
     pub fn list_groups(&self) -> Result<Vec<StoredGroup>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT group_id, group_name, face_url, member_count FROM local_groups ORDER BY group_id ASC",
+            "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification FROM local_groups ORDER BY group_id ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             let count: i64 = row.get(3)?;
@@ -914,6 +1083,8 @@ impl LocalDb {
                 group_name: row.get(1)?,
                 face_url: row.get(2)?,
                 member_count: count.max(0) as u32,
+                owner_user_id: row.get(4)?,
+                notification: row.get(5)?,
             })
         })?;
         let mut list = Vec::new();
@@ -1012,19 +1183,23 @@ impl LocalDb {
         let tx = conn.transaction()?;
         {
             let mut stmt = tx.prepare(
-                "INSERT INTO local_groups (group_id, group_name, face_url, member_count)
-                 VALUES (?1, ?2, ?3, ?4)
+                "INSERT INTO local_groups (group_id, group_name, face_url, member_count, owner_user_id, notification)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(group_id) DO UPDATE SET
                    group_name = excluded.group_name,
                    face_url = excluded.face_url,
-                   member_count = excluded.member_count",
+                   member_count = excluded.member_count,
+                   owner_user_id = excluded.owner_user_id,
+                   notification = excluded.notification",
             )?;
             for g in groups {
                 stmt.execute(params![
                     g.group_id,
                     g.group_name,
                     g.face_url,
-                    g.member_count as i64
+                    g.member_count as i64,
+                    g.owner_user_id,
+                    g.notification
                 ])?;
             }
         }
@@ -1191,9 +1366,8 @@ impl LocalDb {
         let mut conn = self.conn.lock().unwrap();
         let tx = conn.transaction()?;
         {
-            let mut stmt = tx.prepare(
-                "DELETE FROM local_group_members WHERE group_id = ?1 AND user_id = ?2",
-            )?;
+            let mut stmt =
+                tx.prepare("DELETE FROM local_group_members WHERE group_id = ?1 AND user_id = ?2")?;
             for uid in user_ids {
                 stmt.execute(params![group_id, uid])?;
             }
@@ -1672,7 +1846,7 @@ impl LocalDb {
     pub fn list_groups_page(&self, offset: i64, count: i64) -> Result<Vec<StoredGroup>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT group_id, group_name, face_url, member_count
+            "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification
              FROM local_groups ORDER BY group_id ASC LIMIT ?1 OFFSET ?2",
         )?;
         let rows = stmt.query_map(params![count, offset], |row| {
@@ -1682,6 +1856,8 @@ impl LocalDb {
                 group_name: row.get(1)?,
                 face_url: row.get(2)?,
                 member_count: count_val.max(0) as u32,
+                owner_user_id: row.get(4)?,
+                notification: row.get(5)?,
             })
         })?;
         let mut list = Vec::new();
@@ -1707,7 +1883,7 @@ impl LocalDb {
         let conn = self.conn.lock().unwrap();
         let pattern = format!("%{keyword}%");
         let mut stmt = conn.prepare(
-            "SELECT group_id, group_name, face_url, member_count
+            "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification
              FROM local_groups
              WHERE group_id LIKE ?1 OR group_name LIKE ?1
              ORDER BY group_id ASC",
@@ -1719,6 +1895,8 @@ impl LocalDb {
                 group_name: row.get(1)?,
                 face_url: row.get(2)?,
                 member_count: count_val.max(0) as u32,
+                owner_user_id: row.get(4)?,
+                notification: row.get(5)?,
             })
         })?;
         let mut list = Vec::new();
@@ -1812,17 +1990,20 @@ impl LocalDb {
              ORDER BY join_time ASC
              LIMIT ?4 OFFSET ?5",
         )?;
-        let rows = stmt.query_map(params![group_id, join_time_begin, end, count, offset], |row| {
-            Ok(StoredGroupMember {
-                group_id: row.get(0)?,
-                user_id: row.get(1)?,
-                role_level: row.get(2)?,
-                join_time: row.get(3)?,
-                nickname: row.get(4)?,
-                face_url: row.get(5)?,
-                mute_end_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(
+            params![group_id, join_time_begin, end, count, offset],
+            |row| {
+                Ok(StoredGroupMember {
+                    group_id: row.get(0)?,
+                    user_id: row.get(1)?,
+                    role_level: row.get(2)?,
+                    join_time: row.get(3)?,
+                    nickname: row.get(4)?,
+                    face_url: row.get(5)?,
+                    mute_end_time: row.get(6)?,
+                })
+            },
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -2066,6 +2247,8 @@ mod tests {
             group_name: "Rust Team".into(),
             face_url: "".into(),
             member_count: 12,
+            owner_user_id: "u1".into(),
+            notification: "".into(),
         }])
         .unwrap();
         let groups = db.list_groups().unwrap();
@@ -2092,7 +2275,8 @@ mod tests {
         assert_eq!(ver.version, 0);
         assert!(ver.version_id.is_empty());
 
-        db.upsert_version_sync("friends", "u1", "v_abc", 10).unwrap();
+        db.upsert_version_sync("friends", "u1", "v_abc", 10)
+            .unwrap();
         let ver2 = db.get_version_sync("friends", "u1").unwrap();
         assert_eq!(ver2.version_id, "v_abc");
         assert_eq!(ver2.version, 10);
@@ -2318,6 +2502,8 @@ mod tests {
             group_name: "OpenIM Rust".into(),
             face_url: "".into(),
             member_count: 5,
+            owner_user_id: "u1".into(),
+            notification: "".into(),
         }])
         .unwrap();
         assert!(db.is_joined_group("g1").unwrap());
@@ -2350,7 +2536,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(db.list_group_owner_and_admin("g1").unwrap().len(), 1);
-        assert_eq!(db.search_group_members("g1", "Mem", 0, 10).unwrap().len(), 1);
+        assert_eq!(
+            db.search_group_members("g1", "Mem", 0, 10).unwrap().len(),
+            1
+        );
         assert_eq!(
             db.list_group_members_by_join_time("g1", 150, 250, 0, 10)
                 .unwrap()

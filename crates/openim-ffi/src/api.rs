@@ -217,6 +217,9 @@ pub struct FfiGroup {
     pub group_name: String,
     pub face_url: String,
     pub member_count: u32,
+    pub owner_user_id: String,
+    pub notification: String,
+    pub status: i32,
 }
 
 impl From<GroupProfile> for FfiGroup {
@@ -226,6 +229,9 @@ impl From<GroupProfile> for FfiGroup {
             group_name: g.group_name,
             face_url: g.face_url,
             member_count: g.member_count,
+            owner_user_id: g.owner_user_id,
+            notification: g.notification,
+            status: g.status,
         }
     }
 }
@@ -239,6 +245,8 @@ pub struct FfiGroupMember {
     pub nickname: String,
     pub face_url: String,
     pub mute_end_time: i64,
+    pub join_source: i32,
+    pub inviter_user_id: String,
 }
 
 impl From<GroupMemberProfile> for FfiGroupMember {
@@ -251,6 +259,8 @@ impl From<GroupMemberProfile> for FfiGroupMember {
             nickname: m.nickname,
             face_url: m.face_url,
             mute_end_time: m.mute_end_time,
+            join_source: m.join_source,
+            inviter_user_id: m.inviter_user_id,
         }
     }
 }
@@ -461,8 +471,22 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
                 conversation_id,
                 seq,
             },
-            SdkEvent::KickedOffline => FfiEvent::KickedOffline,
-            SdkEvent::UserTokenExpired => FfiEvent::UserTokenExpired,
+            SdkEvent::KickedOffline => {
+                let mut guard = state().write().await;
+                if let Some(client) = guard.client.take() {
+                    client.close();
+                }
+                guard.login_status = LoginStatus::Logout;
+                FfiEvent::KickedOffline
+            }
+            SdkEvent::UserTokenExpired => {
+                let mut guard = state().write().await;
+                if let Some(client) = guard.client.take() {
+                    client.close();
+                }
+                guard.login_status = LoginStatus::Logout;
+                FfiEvent::UserTokenExpired
+            }
             SdkEvent::FriendChanged {
                 content_type,
                 detail,
@@ -558,63 +582,90 @@ pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
     };
 
     let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
+    enrich_conversations(&mut result, http.as_ref()).await;
+    Ok(result)
+}
 
+async fn enrich_conversations(result: &mut [FfiConversation], http: Option<&OpenimHttpClient>) {
+    let Some(http) = http else { return };
     // 收集所有单聊的 peer_id，一次性批量查出昵称和头像
-    if let Some(http) = http {
-        let peer_ids: Vec<String> = result
-            .iter()
-            .filter(|c| c.conversation_type == 1 && !c.peer_id.is_empty())
-            .map(|c| c.peer_id.clone())
-            .collect();
-        if !peer_ids.is_empty() {
-            if let Ok(users) = http.get_users_info(&peer_ids).await {
-                let map: HashMap<String, UserProfile> =
-                    users.into_iter().map(|u| (u.user_id.clone(), u)).collect();
-                for c in &mut result {
-                    if c.conversation_type == 1 {
-                        if let Some(u) = map.get(&c.peer_id) {
-                            c.peer_nickname = u.nickname.clone();
-                            c.peer_face_url = u.face_url.clone();
-                        }
+    let peer_ids: Vec<String> = result
+        .iter()
+        .filter(|c| c.conversation_type == 1 && !c.peer_id.is_empty())
+        .map(|c| c.peer_id.clone())
+        .collect();
+    if !peer_ids.is_empty() {
+        let friend_map: HashMap<String, StoredFriend> = match get_db().await {
+            Ok(db) => db
+                .list_friends()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| (f.user_id.clone(), f))
+                .collect(),
+            Err(_) => HashMap::new(),
+        };
+        if let Ok(users) = http.get_users_info(&peer_ids).await {
+            let map: HashMap<String, UserProfile> =
+                users.into_iter().map(|u| (u.user_id.clone(), u)).collect();
+            for c in result.iter_mut() {
+                if c.conversation_type == 1 {
+                    if let Some(u) = map.get(&c.peer_id) {
+                        c.peer_nickname = u.nickname.clone();
+                        c.peer_face_url = u.face_url.clone();
                     }
-                }
-            }
-        }
-        // 收集所有群聊的 peer_id（即 group_id），批量查出群名和群头像
-        let group_ids: Vec<String> = result
-            .iter()
-            .filter(|c| c.conversation_type == 3 && !c.peer_id.is_empty())
-            .map(|c| c.peer_id.clone())
-            .collect();
-        if !group_ids.is_empty() {
-            if let Ok(groups) = http.get_groups_info(&group_ids).await {
-                let map: HashMap<String, GroupProfile> = groups
-                    .into_iter()
-                    .map(|g| (g.group_id.clone(), g))
-                    .collect();
-                for c in &mut result {
-                    if c.conversation_type == 3 {
-                        if let Some(g) = map.get(&c.peer_id) {
-                            c.peer_nickname = g.group_name.clone();
-                            c.peer_face_url = g.face_url.clone();
+                    if let Some(f) = friend_map.get(&c.peer_id) {
+                        if !f.remark.is_empty() {
+                            c.peer_nickname = f.remark.clone();
+                        }
+                        if c.peer_face_url.is_empty() && !f.face_url.is_empty() {
+                            c.peer_face_url = f.face_url.clone();
                         }
                     }
                 }
             }
         }
     }
-
-    Ok(result)
+    // 收集所有群聊的 peer_id（即 group_id），批量查出群名和群头像
+    let group_ids: Vec<String> = result
+        .iter()
+        .filter(|c| (c.conversation_type == 2 || c.conversation_type == 3) && !c.peer_id.is_empty())
+        .map(|c| c.peer_id.clone())
+        .collect();
+    if !group_ids.is_empty()
+        && let Ok(groups) = http.get_groups_info(&group_ids).await {
+            let map: HashMap<String, GroupProfile> =
+                groups.into_iter().map(|g| (g.group_id.clone(), g)).collect();
+            for c in result.iter_mut() {
+                if (c.conversation_type == 2 || c.conversation_type == 3)
+                    && let Some(g) = map.get(&c.peer_id) {
+                        c.peer_nickname = g.group_name.clone();
+                        c.peer_face_url = g.face_url.clone();
+                    }
+            }
+        }
 }
 
 /// 6. 清零指定会话的未读数
 pub async fn mark_conversation_read(conversation_id: String) -> Result<()> {
-    let guard = state().read().await;
-    let db = guard
-        .db
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+    let (http, db, user_id) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        (guard.http.clone(), db, guard.user_id.clone())
+    };
     db.clear_unread(&conversation_id)?;
+    let max_seq = db.get_conv_seq(&conversation_id).unwrap_or(0);
+    if max_seq > 0 {
+        let _ = db.mark_messages_read_local(&conversation_id, None, max_seq, &[]);
+        if conversation_id.starts_with("si_")
+            && let (Some(http), Some(user_id)) = (http, user_id) {
+                let _ = http
+                    .mark_conversation_as_read(&user_id, &conversation_id, max_seq, &[])
+                    .await;
+            }
+    }
     Ok(())
 }
 
@@ -672,15 +723,7 @@ pub async fn get_joined_groups() -> Result<Vec<FfiGroup>> {
     };
 
     let groups = http.get_joined_group_list(&user_id).await?;
-    Ok(groups
-        .into_iter()
-        .map(|g| FfiGroup {
-            group_id: g.group_id,
-            group_name: g.group_name,
-            face_url: g.face_url,
-            member_count: g.member_count,
-        })
-        .collect())
+    Ok(groups.into_iter().map(FfiGroup::from).collect())
 }
 
 /// 10. 撤回指定消息
@@ -771,12 +814,110 @@ async fn upload_local_file(
     Ok((url, file_name, size, ext, mime))
 }
 
+/// Read (width, height) from common image headers (PNG, GIF, JPEG, WebP).
+/// Falls back to (200, 200) if the format cannot be parsed so UI widgets never collapse to 0x0.
+fn read_image_dimensions(path: &str) -> (i32, i32) {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return (200, 200);
+    };
+    let mut buf = vec![0u8; 65536];
+    let n = f.read(&mut buf).unwrap_or(0);
+    buf.truncate(n);
+
+    // PNG: 8-byte signature + IHDR (width at 16..20, height at 20..24)
+    if buf.len() >= 24 && &buf[0..8] == b"\x89PNG\r\n\x1a\n" {
+        let w = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]) as i32;
+        let h = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]) as i32;
+        if w > 0 && h > 0 {
+            return (w, h);
+        }
+    }
+
+    // GIF: "GIF87a" / "GIF89a" (width LE at 6..8, height LE at 8..10)
+    if buf.len() >= 10 && (&buf[0..6] == b"GIF87a" || &buf[0..6] == b"GIF89a") {
+        let w = u16::from_le_bytes([buf[6], buf[7]]) as i32;
+        let h = u16::from_le_bytes([buf[8], buf[9]]) as i32;
+        if w > 0 && h > 0 {
+            return (w, h);
+        }
+    }
+
+    // WebP: "RIFF"...."WEBP"
+    if buf.len() >= 30 && &buf[0..4] == b"RIFF" && &buf[8..12] == b"WEBP" {
+        if &buf[12..16] == b"VP8X" && buf.len() >= 30 {
+            let w = (1 + (buf[24] as u32 | ((buf[25] as u32) << 8) | ((buf[26] as u32) << 16))) as i32;
+            let h = (1 + (buf[27] as u32 | ((buf[28] as u32) << 8) | ((buf[29] as u32) << 16))) as i32;
+            if w > 0 && h > 0 {
+                return (w, h);
+            }
+        } else if &buf[12..16] == b"VP8 " && buf.len() >= 30 {
+            let w = (u16::from_le_bytes([buf[26], buf[27]]) & 0x3FFF) as i32;
+            let h = (u16::from_le_bytes([buf[28], buf[29]]) & 0x3FFF) as i32;
+            if w > 0 && h > 0 {
+                return (w, h);
+            }
+        } else if &buf[12..16] == b"VP8L" && buf.len() >= 25 {
+            let bits = u32::from_le_bytes([buf[21], buf[22], buf[23], buf[24]]);
+            let w = ((bits & 0x3FFF) + 1) as i32;
+            let h = (((bits >> 14) & 0x3FFF) + 1) as i32;
+            if w > 0 && h > 0 {
+                return (w, h);
+            }
+        }
+    }
+
+    // JPEG: scan segments for SOF0..SOF3, SOF5..SOF7, SOF9..SOF11, SOF13..SOF15
+    if buf.len() >= 4 && buf[0] == 0xFF && buf[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 3 < buf.len() {
+            if buf[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            while i < buf.len() && buf[i] == 0xFF {
+                i += 1;
+            }
+            if i >= buf.len() {
+                break;
+            }
+            let marker = buf[i];
+            i += 1;
+            if marker == 0xD8 || marker == 0xD9 || marker == 0x00 || (0xD0..=0xD7).contains(&marker) {
+                continue;
+            }
+            if i + 1 >= buf.len() {
+                break;
+            }
+            let seg_len = u16::from_be_bytes([buf[i], buf[i + 1]]) as usize;
+            let is_sof = matches!(
+                marker,
+                0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+            );
+            if is_sof && i + 7 <= buf.len() {
+                let h = u16::from_be_bytes([buf[i + 3], buf[i + 4]]) as i32;
+                let w = u16::from_be_bytes([buf[i + 5], buf[i + 6]]) as i32;
+                if w > 0 && h > 0 {
+                    return (w, h);
+                }
+            }
+            if seg_len < 2 || i + seg_len > buf.len() {
+                break;
+            }
+            i += seg_len;
+        }
+    }
+
+    (200, 200)
+}
+
 /// 11. 上传本地图片并发送图片消息（支持单聊 1 和群聊 3）
 pub async fn send_picture(
     conversation_type: i32,
     target_id: String,
     file_path: String,
 ) -> Result<String> {
+    let (width, height) = read_image_dimensions(&file_path);
     let (http, user_id) = get_http_and_user().await?;
     let (url, _, size, _, mime) =
         upload_local_file(&http, &user_id, &file_path, "image.png", None).await?;
@@ -787,7 +928,15 @@ pub async fn send_picture(
         .as_ref()
         .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
     let resp = client
-        .send_picture_message(conversation_type, &target_id, &url, size, &mime)
+        .send_picture_message(
+            conversation_type,
+            &target_id,
+            &url,
+            size,
+            &mime,
+            width,
+            height,
+        )
         .await?;
     Ok(resp.server_msg_id)
 }
@@ -835,17 +984,18 @@ pub async fn send_video(
     let (video_url, _, video_size, video_ext, _) =
         upload_local_file(&http, &user_id, &video_path, "video.mp4", None).await?;
 
-    let (snapshot_url, snapshot_size, snapshot_ext, snap_path_str) =
+    let (snapshot_url, snapshot_size, snapshot_ext, snap_path_str, snap_w, snap_h) =
         if let Some(ref snap) = snapshot_path {
             if !snap.is_empty() {
+                let (w, h) = read_image_dimensions(snap);
                 let (s_url, _, s_size, s_ext, _) =
                     upload_local_file(&http, &user_id, snap, "snapshot.jpg", None).await?;
-                (s_url, s_size, s_ext, snap.clone())
+                (s_url, s_size, s_ext, snap.clone(), w, h)
             } else {
-                (String::new(), 0, String::new(), String::new())
+                (String::new(), 0, String::new(), String::new(), 0, 0)
             }
         } else {
-            (String::new(), 0, String::new(), String::new())
+            (String::new(), 0, String::new(), String::new(), 0, 0)
         };
 
     let elem = VideoElem {
@@ -858,6 +1008,8 @@ pub async fn send_video(
         snapshot_url,
         snapshot_size,
         snapshot_type: snapshot_ext,
+        snapshot_width: snap_w,
+        snapshot_height: snap_h,
         ..Default::default()
     };
 
@@ -1089,9 +1241,20 @@ pub async fn get_history_messages(
     Ok(msgs.into_iter().map(FfiMessage::from).collect())
 }
 
-/// 22. 删除本地指定消息
+/// 22. 删除本地及服务端指定消息（仅当前用户视角）
 pub async fn delete_message(conversation_id: String, seq: i64) -> Result<()> {
-    let db = get_db().await?;
+    let (http, db, user_id) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        (guard.http.clone(), db, guard.user_id.clone())
+    };
+    if seq > 0
+        && let (Some(http), Some(user_id)) = (http, user_id) {
+            http.delete_msgs(&user_id, &conversation_id, &[seq]).await?;
+        }
     db.delete_message(&conversation_id, seq)
 }
 
@@ -1270,6 +1433,16 @@ pub async fn create_group(
             &member_user_ids,
         )
         .await?;
+    if let Ok(db) = get_db().await {
+        let _ = db.upsert_groups(&[StoredGroup {
+            group_id: g.group_id.clone(),
+            group_name: g.group_name.clone(),
+            face_url: g.face_url.clone(),
+            member_count: g.member_count,
+            owner_user_id: g.owner_user_id.clone(),
+            notification: g.notification.clone(),
+        }]);
+    }
     Ok(FfiGroup::from(g))
 }
 
@@ -1283,13 +1456,21 @@ pub async fn join_group(group_id: String, req_msg: String, join_source: i32) -> 
 /// 43. 退出群聊
 pub async fn quit_group(group_id: String) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
-    http.quit_group(&user_id, &group_id).await
+    http.quit_group(&user_id, &group_id).await?;
+    if let Ok(db) = get_db().await {
+        let _ = db.delete_groups(std::slice::from_ref(&group_id));
+    }
+    Ok(())
 }
 
 /// 44. 解散群聊
 pub async fn dismiss_group(group_id: String) -> Result<()> {
     let (http, _) = get_http_and_user().await?;
-    http.dismiss_group(&group_id).await
+    http.dismiss_group(&group_id).await?;
+    if let Ok(db) = get_db().await {
+        let _ = db.delete_groups(std::slice::from_ref(&group_id));
+    }
+    Ok(())
 }
 
 /// 45. 修改群资料/群公告
@@ -1334,8 +1515,8 @@ pub async fn kick_group_member(
 
 /// 48. 转让群主
 pub async fn transfer_group_owner(group_id: String, new_owner_user_id: String) -> Result<()> {
-    let (http, _) = get_http_and_user().await?;
-    http.transfer_group_owner(&group_id, &new_owner_user_id)
+    let (http, user_id) = get_http_and_user().await?;
+    http.transfer_group_owner(&group_id, &user_id, &new_owner_user_id)
         .await
 }
 
@@ -1499,15 +1680,7 @@ pub async fn get_local_friend_list() -> Result<Vec<FfiFriend>> {
 pub async fn get_local_joined_groups() -> Result<Vec<FfiGroup>> {
     let db = get_db().await?;
     let list = db.list_groups()?;
-    Ok(list
-        .into_iter()
-        .map(|g| FfiGroup {
-            group_id: g.group_id,
-            group_name: g.group_name,
-            face_url: g.face_url,
-            member_count: g.member_count,
-        })
-        .collect())
+    Ok(list.into_iter().map(stored_group_to_ffi).collect())
 }
 
 /// 66. 从本地缓存读取黑名单列表（离线可用）
@@ -1650,6 +1823,8 @@ pub async fn get_local_group_member_list(group_id: String) -> Result<Vec<FfiGrou
             nickname: m.nickname,
             face_url: m.face_url,
             mute_end_time: m.mute_end_time,
+            join_source: 0,
+            inviter_user_id: String::new(),
         })
         .collect())
 }
@@ -1711,9 +1886,13 @@ pub async fn hide_conversation(conversation_id: String) -> Result<()> {
     db.hide_conversation(&conversation_id)
 }
 
-/// 78. 彻底删除本地会话及其消息
+/// 78. 彻底删除会话及其消息（同步清空服务端会话消息）
 pub async fn delete_conversation(conversation_id: String) -> Result<()> {
+    let (http, user_id) = get_http_and_user().await?;
     let db = get_db().await?;
+    let _ = http
+        .clear_conversation_msg(&user_id, &conversation_id)
+        .await;
     db.delete_conversation(&conversation_id)
 }
 
@@ -1965,9 +2144,20 @@ pub async fn get_conversation_list_split(
     offset: i64,
     count: i64,
 ) -> Result<Vec<FfiConversation>> {
-    let db = get_db().await?;
-    let list = db.list_conversations_split(offset, count)?;
-    Ok(list.into_iter().map(FfiConversation::from).collect())
+    let (list, http) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        if let Some(client) = guard.client.as_ref() {
+            let _ = client.sync_messages().await;
+        }
+        (db.list_conversations_split(offset, count)?, guard.http.clone())
+    };
+    let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
+    enrich_conversations(&mut result, http.as_ref()).await;
+    Ok(result)
 }
 
 /// 96. 根据会话类型与目标 ID 计算标准 conversationID
@@ -1998,18 +2188,40 @@ pub async fn get_one_conversation(
     source_id: String,
 ) -> Result<FfiConversation> {
     let conv_id = get_conversation_id_by_session_type(source_id.clone(), session_type).await?;
-    let db = get_db().await?;
-    let conv = db.get_one_conversation(&conv_id, session_type, &source_id)?;
-    Ok(FfiConversation::from(conv))
+    let (conv, http) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        (
+            db.get_one_conversation(&conv_id, session_type, &source_id)?,
+            guard.http.clone(),
+        )
+    };
+    let mut result = vec![FfiConversation::from(conv)];
+    enrich_conversations(&mut result, http.as_ref()).await;
+    Ok(result.into_iter().next().unwrap())
 }
 
 /// 98. 批量获取本地会话
 pub async fn get_multiple_conversation(
     conversation_ids: Vec<String>,
 ) -> Result<Vec<FfiConversation>> {
-    let db = get_db().await?;
-    let list = db.get_multiple_conversation(&conversation_ids)?;
-    Ok(list.into_iter().map(FfiConversation::from).collect())
+    let (list, http) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        (
+            db.get_multiple_conversation(&conversation_ids)?,
+            guard.http.clone(),
+        )
+    };
+    let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
+    enrich_conversations(&mut result, http.as_ref()).await;
+    Ok(result)
 }
 
 /// 99. 批量查询会话免打扰状态
@@ -2029,9 +2241,17 @@ pub async fn get_conversation_recv_message_opt(
 
 /// 100. 搜索本地会话
 pub async fn search_conversations(keyword: String) -> Result<Vec<FfiConversation>> {
-    let db = get_db().await?;
-    let list = db.search_conversations(&keyword)?;
-    Ok(list.into_iter().map(FfiConversation::from).collect())
+    let (list, http) = {
+        let guard = state().read().await;
+        let db = guard
+            .db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        (db.search_conversations(&keyword)?, guard.http.clone())
+    };
+    let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
+    enrich_conversations(&mut result, http.as_ref()).await;
+    Ok(result)
 }
 
 /// 101. 清空本地全部会话与消息
@@ -2061,6 +2281,9 @@ fn stored_group_to_ffi(g: StoredGroup) -> FfiGroup {
         group_name: g.group_name,
         face_url: g.face_url,
         member_count: g.member_count,
+        owner_user_id: g.owner_user_id,
+        notification: g.notification,
+        status: 0,
     }
 }
 
@@ -2073,6 +2296,8 @@ fn stored_member_to_ffi(m: StoredGroupMember) -> FfiGroupMember {
         nickname: m.nickname,
         face_url: m.face_url,
         mute_end_time: m.mute_end_time,
+        join_source: 0,
+        inviter_user_id: String::new(),
     }
 }
 
@@ -2411,6 +2636,7 @@ pub async fn send_message(
     recv_id: String,
     group_id: String,
     offline_push: Option<FfiOfflinePushInfo>,
+    is_online_only: bool,
 ) -> Result<FfiMessage> {
     let (session_type, target_id) = if !group_id.is_empty() {
         (3, group_id.clone())
@@ -2438,7 +2664,9 @@ pub async fn send_message(
         status: 1, // Sending
         local_ex: String::new(),
     };
-    let _ = db.insert_sending_message(&stored, &recv_id, &group_id, session_type);
+    if !is_online_only {
+        let _ = db.insert_sending_message(&stored, &recv_id, &group_id, session_type);
+    }
 
     let push_param = offline_push.map(|p| OfflinePushParam {
         title: p.title,
@@ -2463,6 +2691,7 @@ pub async fn send_message(
                 draft.content_type,
                 draft.content.into_bytes(),
                 push_param,
+                is_online_only,
             )
             .await
     };
@@ -2612,4 +2841,16 @@ pub async fn set_message_local_ex(
 ) -> Result<()> {
     let db = get_db().await?;
     db.set_message_local_ex(&conversation_id, seq, &local_ex)
+}
+
+/// 136. 通用文件/头像上传，返回最终可访问 URL
+pub async fn upload_file(file_path: String, file_name: Option<String>) -> Result<String> {
+    let (http, user_id) = get_http_and_user().await?;
+    let override_name = file_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let (url, _, _, _, _) =
+        upload_local_file(&http, &user_id, &file_path, "upload.bin", override_name).await?;
+    Ok(url)
 }

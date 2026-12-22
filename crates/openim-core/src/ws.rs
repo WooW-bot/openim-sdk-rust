@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::message::{
     AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
     PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem,
-    content_type,
+    content_type, group_at_type,
 };
 use anyhow::Result;
 use base64::Engine as _;
@@ -259,7 +259,7 @@ pub async fn connect_with_http(
                     text = rx.recv() => {
                         match text {
                             Some(t) => {
-                                if let Err(e) = write.send(WsMessage::Binary(t.into_bytes().into())).await {
+                                if let Err(e) = write.send(WsMessage::Binary(t.into_bytes())).await {
                                     eprintln!("WebSocket write error: {e}");
                                     break;
                                 }
@@ -419,8 +419,20 @@ impl WsClient {
         ct: i32,
         content: Vec<u8>,
         offline_push: Option<OfflinePushParam>,
+        is_online_only: bool,
     ) -> Result<UserSendMsgResp> {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
+        let mut options = std::collections::HashMap::new();
+        if is_online_only || ct == content_type::TYPING {
+            options.insert("history".to_string(), false);
+            options.insert("persistent".to_string(), false);
+            options.insert("conversationUpdate".to_string(), false);
+            options.insert("unreadCount".to_string(), false);
+            options.insert("senderSync".to_string(), false);
+            if ct == content_type::TYPING {
+                options.insert("offlinePush".to_string(), false);
+            }
+        }
         let msg = MsgData {
             send_id: self.user_id.clone(),
             recv_id: if session_type == 1 {
@@ -441,6 +453,7 @@ impl WsClient {
             content,
             send_time: now_ms,
             create_time: now_ms,
+            options,
             offline_push_info: offline_push.map(|p| OfflinePushInfo {
                 title: p.title,
                 desc: p.desc,
@@ -466,6 +479,16 @@ impl WsClient {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let client_msg_id = format!("rust_{now_ms}");
 
+        let mut options = std::collections::HashMap::new();
+        if ct == content_type::TYPING {
+            options.insert("history".to_string(), false);
+            options.insert("persistent".to_string(), false);
+            options.insert("conversationUpdate".to_string(), false);
+            options.insert("unreadCount".to_string(), false);
+            options.insert("offlinePush".to_string(), false);
+            options.insert("senderSync".to_string(), false);
+        }
+
         let msg = MsgData {
             send_id: self.user_id.clone(),
             recv_id: if session_type == 1 {
@@ -486,6 +509,7 @@ impl WsClient {
             content: serde_json::to_vec(elem)?,
             send_time: now_ms,
             create_time: now_ms,
+            options,
             ..Default::default()
         };
 
@@ -523,11 +547,15 @@ impl WsClient {
         url: &str,
         size: i64,
         mime: &str,
+        width: i32,
+        height: i32,
     ) -> Result<UserSendMsgResp> {
         let pic_info = PictureBaseInfo {
             url: url.to_string(),
             size,
             img_type: mime.to_string(),
+            width,
+            height,
             ..Default::default()
         };
         let elem = PictureElem {
@@ -683,6 +711,9 @@ impl WsClient {
         start_seq: i64,
         count: i64,
     ) -> Result<Vec<StoredMessage>> {
+        if start_seq <= 0 {
+            let _ = self.sync_messages().await;
+        }
         let local = self
             .db
             .list_messages_before(conversation_id, start_seq, count)?;
@@ -812,7 +843,7 @@ impl WsClient {
                 }
                 update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
                 for m in &pull.msgs {
-                    if m.content_type == 2101 {
+                    if m.content_type == content_type::REVOKE_NOTIFICATION {
                         handle_revoke_notification(&self.db, m, None);
                     }
                 }
@@ -888,6 +919,11 @@ fn handle_binary_msg(
         return false;
     }
 
+    if resp.req_identifier == 2002 {
+        let _ = event_tx.send(SdkEvent::KickedOffline);
+        return true;
+    }
+
     if resp.data.is_empty() {
         return false;
     }
@@ -913,15 +949,19 @@ fn handle_binary_msg(
         2001 => match PushMessages::decode(pb_bytes.as_slice()) {
             Ok(push) => {
                 for (conv_id, pull) in &push.msgs {
-                    if let Err(e) = db.save_messages(conv_id, &pull.msgs) {
-                        eprintln!("save push msgs failed: {e}");
-                    }
-                    if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
-                        let cur = db.get_conv_seq(conv_id).unwrap_or(0);
-                        if max_seq > cur {
-                            let _ = db.upsert_conv_seq(conv_id, max_seq);
+                    let persist_msgs: Vec<MsgData> =
+                        pull.msgs.iter().filter(|m| m.seq > 0).cloned().collect();
+                    if !persist_msgs.is_empty() {
+                        if let Err(e) = db.save_messages(conv_id, &persist_msgs) {
+                            eprintln!("save push msgs failed: {e}");
                         }
-                        update_conv_from_msgs(db, self_user_id, conv_id, &pull.msgs);
+                        if let Some(max_seq) = persist_msgs.iter().map(|m| m.seq).max() {
+                            let cur = db.get_conv_seq(conv_id).unwrap_or(0);
+                            if max_seq > cur {
+                                let _ = db.upsert_conv_seq(conv_id, max_seq);
+                            }
+                            update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs);
+                        }
                     }
                     for m in &pull.msgs {
                         if m.content_type >= 1000 {
@@ -999,8 +1039,8 @@ fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: 
     if conv_id.starts_with("n_") {
         return;
     }
-    // 过滤掉“正在输入”提示（content_type == 113），取最后一条真实消息
-    let Some(last) = msgs.iter().rev().find(|m| m.content_type != 113) else {
+    // 过滤掉“正在输入”提示（content_type == TYPING），取最后一条真实消息
+    let Some(last) = msgs.iter().rev().find(|m| m.content_type != content_type::TYPING) else {
         return;
     };
 
@@ -1016,8 +1056,30 @@ fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: 
 
     let unread_delta = msgs
         .iter()
-        .filter(|m| m.send_id != self_user_id && m.content_type != 113)
+        .filter(|m| m.send_id != self_user_id && m.content_type != content_type::TYPING)
         .count() as i64;
+
+    let mut has_at_me = false;
+    let mut has_at_all = false;
+    for m in msgs {
+        if m.send_id != self_user_id && m.content_type == content_type::AT_TEXT
+            && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&m.content)
+                && let Some(arr) = v.get("atUserList").and_then(|a| a.as_array()) {
+                    for uid in arr.iter().filter_map(|x| x.as_str()) {
+                        if uid == self_user_id {
+                            has_at_me = true;
+                        } else if uid.eq_ignore_ascii_case(group_at_type::AT_ALL_TAG) {
+                            has_at_all = true;
+                        }
+                    }
+                }
+    }
+    let group_at_type = match (has_at_me, has_at_all) {
+        (true, true) => group_at_type::AT_ALL_AT_ME,
+        (true, false) => group_at_type::AT_ME,
+        (false, true) => group_at_type::AT_ALL,
+        (false, false) => group_at_type::AT_NORMAL,
+    };
 
     let conv = StoredConversation {
         conversation_id: conv_id.to_string(),
@@ -1027,6 +1089,7 @@ fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: 
         latest_msg_content_type: last.content_type,
         latest_msg_send_time: last.send_time,
         unread_count: 0,
+        group_at_type,
         ..Default::default()
     };
     if let Err(e) = db.upsert_conversation(&conv, unread_delta) {
@@ -1095,7 +1158,7 @@ pub async fn sync_friends_and_blacks(
             let upserts: Vec<StoredFriend> = resp
                 .insert
                 .into_iter()
-                .chain(resp.update.into_iter())
+                .chain(resp.update)
                 .map(|f| StoredFriend {
                     user_id: f.friend_user.user_id,
                     nickname: f.friend_user.nickname,
@@ -1171,12 +1234,14 @@ pub async fn sync_groups_cache(
             let upserts: Vec<StoredGroup> = resp
                 .insert
                 .into_iter()
-                .chain(resp.update.into_iter())
+                .chain(resp.update)
                 .map(|g| StoredGroup {
                     group_id: g.group_id,
                     group_name: g.group_name,
                     face_url: g.face_url,
                     member_count: g.member_count,
+                    owner_user_id: g.owner_user_id,
+                    notification: g.notification,
                 })
                 .collect();
             db.upsert_groups(&upserts)?;
@@ -1193,6 +1258,8 @@ pub async fn sync_groups_cache(
                     group_name: g.group_name,
                     face_url: g.face_url,
                     member_count: g.member_count,
+                    owner_user_id: g.owner_user_id,
+                    notification: g.notification,
                 })
                 .collect();
             db.replace_groups(&stored_groups)?;
@@ -1209,6 +1276,8 @@ pub async fn sync_groups_cache(
                     group_name: g.group_name,
                     face_url: g.face_url,
                     member_count: g.member_count,
+                    owner_user_id: g.owner_user_id,
+                    notification: g.notification,
                 })
                 .collect();
             db.replace_groups(&stored_groups)?;
@@ -1235,7 +1304,7 @@ pub async fn sync_group_members_cache(
             let upserts: Vec<StoredGroupMember> = resp
                 .insert
                 .into_iter()
-                .chain(resp.update.into_iter())
+                .chain(resp.update)
                 .map(|m| StoredGroupMember {
                     group_id: m.group_id,
                     user_id: m.user_id,
@@ -1400,29 +1469,76 @@ fn handle_notification_msg(
         .map(|w| w.detail)
         .unwrap_or_else(|_| String::from_utf8_lossy(&m.content).into_owned());
 
+    if ct == content_type::HAS_READ_RECEIPT || ct == content_type::SIGNAL_HAS_READ_RECEIPT {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct MarkAsReadTips {
+            #[serde(rename = "markAsReadUserID", default)]
+            mark_as_read_user_id: String,
+            #[serde(rename = "conversationID", default)]
+            conversation_id: String,
+            #[serde(default)]
+            seqs: Vec<i64>,
+            #[serde(default)]
+            has_read_seq: i64,
+        }
+        if let Ok(tips) = serde_json::from_str::<MarkAsReadTips>(&detail)
+            && !tips.conversation_id.is_empty()
+                && tips.conversation_id.starts_with("si_")
+                && tips.mark_as_read_user_id != self_user_id
+            {
+                let msg_ids = db
+                    .mark_messages_read_local(
+                        &tips.conversation_id,
+                        Some(self_user_id),
+                        tips.has_read_seq,
+                        &tips.seqs,
+                    )
+                    .unwrap_or_default();
+                let enriched = serde_json::json!({
+                    "markAsReadUserID": tips.mark_as_read_user_id,
+                    "conversationID": tips.conversation_id,
+                    "seqs": tips.seqs,
+                    "hasReadSeq": tips.has_read_seq,
+                    "msgIDList": msg_ids,
+                })
+                .to_string();
+                let _ = event_tx.send(SdkEvent::Notification {
+                    content_type: ct,
+                    detail: enriched,
+                });
+            }
+        return;
+    }
+
     if ct == content_type::CONVERSATION_CHANGE {
         if let Some(client) = http.cloned() {
             let db_clone = Arc::clone(db);
             let uid = self_user_id.to_string();
+            let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_conversations_cache(&client, &db_clone, &uid).await {
                     eprintln!("sync_conversations_cache on notification(1300) failed: {e}");
                 }
+                let _ = tx.send(SdkEvent::Notification {
+                    content_type: ct,
+                    detail,
+                });
+            });
+        } else {
+            let _ = event_tx.send(SdkEvent::Notification {
+                content_type: ct,
+                detail,
             });
         }
-        let _ = event_tx.send(SdkEvent::Notification {
-            content_type: ct,
-            detail,
-        });
         return;
     }
 
     if ct == content_type::CLEAR_CONVERSATION {
-        if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail) {
-            if !tips.conversation_id.is_empty() {
+        if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail)
+            && !tips.conversation_id.is_empty() {
                 let _ = db.clear_conversation_messages(&tips.conversation_id);
             }
-        }
         let _ = event_tx.send(SdkEvent::Notification {
             content_type: ct,
             detail,
@@ -1434,16 +1550,140 @@ fn handle_notification_msg(
         if let Some(client) = http.cloned() {
             let db_clone = Arc::clone(db);
             let uid = self_user_id.to_string();
+            let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_friends_and_blacks(&client, &db_clone, &uid).await {
                     eprintln!("sync_friends_and_blacks on notification({ct}) failed: {e}");
                 }
+                let mut emitted_details: Vec<String> = Vec::new();
+                if (1201..=1203).contains(&ct) {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail)
+                        && let Some(req) = v.get("request").filter(|r| r.is_object()) {
+                            emitted_details.push(req.to_string());
+                        }
+                } else if (1204..=1210).contains(&ct)
+                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail) {
+                        let target_uids: Vec<String> = if ct == content_type::FRIEND_INFO_UPDATED {
+                            v.get("userID")
+                                .and_then(|s| s.as_str())
+                                .map(|s| vec![s.to_string()])
+                                .unwrap_or_default()
+                        } else if ct == content_type::FRIENDS_INFO_UPDATE {
+                            v.get("friendIDs")
+                                .and_then(|arr| arr.as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .filter_map(|item| item.as_str().map(str::to_string))
+                                        .collect()
+                                })
+                                .unwrap_or_default()
+                        } else {
+                            let from_uid = v
+                                .get("fromToUserID")
+                                .and_then(|ft| ft.get("fromUserID"))
+                                .and_then(|s| s.as_str())
+                                .unwrap_or_default();
+                            let to_uid = v
+                                .get("fromToUserID")
+                                .and_then(|ft| ft.get("toUserID"))
+                                .and_then(|s| s.as_str())
+                                .unwrap_or_default();
+                            let peer = if !to_uid.is_empty() && to_uid != uid {
+                                to_uid
+                            } else {
+                                from_uid
+                            };
+                            if peer.is_empty() {
+                                Vec::new()
+                            } else {
+                                vec![peer.to_string()]
+                            }
+                        };
+                        let friends = db_clone.list_friends().unwrap_or_default();
+                        let blacks = if ct == content_type::BLACK_ADDED {
+                            db_clone.list_blacks().unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+                        for target in target_uids
+                            .into_iter()
+                            .filter(|s| !s.is_empty() && s != &uid)
+                        {
+                            if ct == content_type::BLACK_ADDED {
+                                if let Some(b) = blacks.iter().find(|b| b.user_id == target) {
+                                    emitted_details.push(
+                                        serde_json::json!({
+                                            "userID": b.user_id,
+                                            "nickname": b.nickname,
+                                            "faceURL": b.face_url,
+                                            "createTime": b.create_time,
+                                        })
+                                        .to_string(),
+                                    );
+                                } else {
+                                    emitted_details.push(
+                                        serde_json::json!({ "userID": target }).to_string(),
+                                    );
+                                }
+                            } else if ct == content_type::FRIEND_DELETED
+                                || ct == content_type::BLACK_DELETED
+                            {
+                                emitted_details.push(
+                                    serde_json::json!({ "userID": target }).to_string(),
+                                );
+                            } else if let Some(f) = friends.iter().find(|f| f.user_id == target) {
+                                emitted_details.push(
+                                    serde_json::json!({
+                                        "userID": f.user_id,
+                                        "nickname": f.nickname,
+                                        "faceURL": f.face_url,
+                                        "remark": f.remark,
+                                    })
+                                    .to_string(),
+                                );
+                            } else {
+                                emitted_details
+                                    .push(serde_json::json!({ "userID": target }).to_string());
+                            }
+
+                            if ct != content_type::BLACK_ADDED && ct != content_type::BLACK_DELETED
+                            {
+                                let conv_id = if uid <= target {
+                                    format!("si_{uid}_{target}")
+                                } else {
+                                    format!("si_{target}_{uid}")
+                                };
+                                if let Ok(convs) = db_clone
+                                    .get_multiple_conversation(std::slice::from_ref(&conv_id))
+                                    && !convs.is_empty() {
+                                        let _ = tx.send(SdkEvent::Notification {
+                                            content_type: 1,
+                                            detail: conv_id,
+                                        });
+                                    }
+                            }
+                        }
+                    }
+                if emitted_details.is_empty() {
+                    let _ = tx.send(SdkEvent::FriendChanged {
+                        content_type: ct,
+                        detail,
+                    });
+                } else {
+                    for emitted_detail in emitted_details {
+                        let _ = tx.send(SdkEvent::FriendChanged {
+                            content_type: ct,
+                            detail: emitted_detail,
+                        });
+                    }
+                }
+            });
+        } else {
+            let _ = event_tx.send(SdkEvent::FriendChanged {
+                content_type: ct,
+                detail,
             });
         }
-        let _ = event_tx.send(SdkEvent::FriendChanged {
-            content_type: ct,
-            detail,
-        });
         return;
     }
 
@@ -1451,16 +1691,114 @@ fn handle_notification_msg(
         if let Some(client) = http.cloned() {
             let db_clone = Arc::clone(db);
             let uid = self_user_id.to_string();
+            let tx = event_tx.clone();
             tokio::spawn(async move {
                 if let Err(e) = sync_groups_cache(&client, &db_clone, &uid).await {
                     eprintln!("sync_groups_cache on notification({ct}) failed: {e}");
                 }
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail)
+                    && let Some(g) = v.get("group").filter(|g| g.is_object()) {
+                        let gid = g
+                            .get("groupID")
+                            .and_then(|s| s.as_str())
+                            .unwrap_or_default()
+                            .to_string();
+                        if !gid.is_empty() {
+                            let self_left_group = ct == content_type::GROUP_DISMISSED
+                                || (ct == content_type::MEMBER_QUIT
+                                    && v.get("quitUser")
+                                        .and_then(|u| u.get("userID"))
+                                        .and_then(|s| s.as_str())
+                                        == Some(uid.as_str()))
+                                || (ct == content_type::MEMBER_KICKED
+                                    && v.get("kickedUserList")
+                                        .and_then(|arr| arr.as_array())
+                                        .map(|arr| {
+                                            arr.iter().any(|u| {
+                                                u.get("userID").and_then(|s| s.as_str())
+                                                    == Some(uid.as_str())
+                                            })
+                                        })
+                                        .unwrap_or(false));
+                            if self_left_group {
+                                let _ = db_clone.delete_groups(std::slice::from_ref(&gid));
+                            } else {
+                                let stored = StoredGroup {
+                                    group_id: gid,
+                                    group_name: g
+                                        .get("groupName")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    face_url: g
+                                        .get("faceURL")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    member_count: g
+                                        .get("memberCount")
+                                        .and_then(|n| n.as_u64())
+                                        .unwrap_or(0)
+                                        as u32,
+                                    owner_user_id: g
+                                        .get("ownerUserID")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                    notification: g
+                                        .get("notification")
+                                        .and_then(|s| s.as_str())
+                                        .unwrap_or_default()
+                                        .to_string(),
+                                };
+                                let _ = db_clone.upsert_groups(&[stored]);
+                            }
+                            if matches!(
+                                ct,
+                                content_type::MEMBER_QUIT
+                                    | content_type::GROUP_OWNER_TRANSFERRED
+                                    | content_type::MEMBER_KICKED
+                                    | content_type::MEMBER_INVITED
+                                    | content_type::MEMBER_ENTER
+                            ) {
+                                let _ = tx.send(SdkEvent::GroupChanged {
+                                    content_type: content_type::GROUP_INFO_SET,
+                                    detail: g.to_string(),
+                                });
+                            }
+                        }
+                    }
+                let (emitted_details, conv_ids) =
+                    normalize_group_event_details(ct, &detail, &db_clone);
+                for cid in conv_ids {
+                    if let Ok(convs) = db_clone.get_multiple_conversation(std::slice::from_ref(&cid))
+                        && !convs.is_empty() {
+                            let _ = tx.send(SdkEvent::Notification {
+                                content_type: 1,
+                                detail: cid,
+                            });
+                        }
+                }
+                if emitted_details.is_empty() {
+                    let _ = tx.send(SdkEvent::GroupChanged {
+                        content_type: ct,
+                        detail,
+                    });
+                } else {
+                    for emitted_detail in emitted_details {
+                        let _ = tx.send(SdkEvent::GroupChanged {
+                            content_type: ct,
+                            detail: emitted_detail,
+                        });
+                    }
+                }
+            });
+        } else {
+            let _ = event_tx.send(SdkEvent::GroupChanged {
+                content_type: ct,
+                detail,
             });
         }
-        let _ = event_tx.send(SdkEvent::GroupChanged {
-            content_type: ct,
-            detail,
-        });
         return;
     }
 
@@ -1495,6 +1833,127 @@ fn handle_notification_msg(
         content_type: ct,
         detail,
     });
+}
+
+fn normalize_group_event_details(
+    ct: i32,
+    detail: &str,
+    db: &LocalDb,
+) -> (Vec<String>, Vec<String>) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(detail) else {
+        return (Vec::new(), Vec::new());
+    };
+    let group_obj = v.get("group").and_then(|g| g.as_object());
+    let group_id = v
+        .get("groupID")
+        .and_then(|s| s.as_str())
+        .or_else(|| group_obj.and_then(|g| g.get("groupID")?.as_str()))
+        .unwrap_or_default()
+        .to_string();
+    let conv_ids = if group_id.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!("sg_{group_id}")]
+    };
+
+    let mut emitted = Vec::new();
+    match ct {
+        // GroupInfo events
+        content_type::GROUP_CREATED
+        | content_type::GROUP_INFO_SET
+        | content_type::GROUP_DISMISSED
+        | content_type::GROUP_MUTED
+        | content_type::GROUP_CANCEL_MUTED
+        | content_type::GROUP_INFO_SET_ANNOUNCEMENT
+        | content_type::GROUP_INFO_SET_NAME => {
+            if let Some(g) = v.get("group").filter(|g| g.is_object()) {
+                emitted.push(g.to_string());
+            } else if !group_id.is_empty()
+                && let Ok(groups) = db.list_groups()
+                    && let Some(g) = groups.into_iter().find(|g| g.group_id == group_id) {
+                        emitted.push(
+                            serde_json::json!({
+                                "groupID": g.group_id,
+                                "groupName": g.group_name,
+                                "faceURL": g.face_url,
+                                "memberCount": g.member_count,
+                                "ownerUserID": g.owner_user_id,
+                                "notification": g.notification,
+                            })
+                            .to_string(),
+                        );
+                    }
+        }
+        // GroupMembersInfo events
+        content_type::MEMBER_QUIT
+        | content_type::GROUP_OWNER_TRANSFERRED
+        | content_type::MEMBER_KICKED
+        | content_type::MEMBER_INVITED
+        | content_type::MEMBER_ENTER
+        | content_type::GROUP_MEMBER_MUTED
+        | content_type::GROUP_MEMBER_CANCEL_MUTED
+        | content_type::GROUP_MEMBER_INFO_SET
+        | content_type::GROUP_MEMBER_SET_TO_ADMIN
+        | content_type::GROUP_MEMBER_SET_TO_ORDINARY => {
+            let mut members: Vec<serde_json::Value> = Vec::new();
+            for list_key in ["kickedUserList", "invitedUserList"] {
+                if let Some(arr) = v.get(list_key).and_then(|a| a.as_array()) {
+                    for item in arr {
+                        if item.is_object() {
+                            members.push(item.clone());
+                        }
+                    }
+                }
+            }
+            for obj_key in [
+                "member",
+                "entrantUser",
+                "quitUser",
+                "mutedUser",
+                "changedUser",
+                "newGroupOwner",
+            ] {
+                if let Some(obj) = v.get(obj_key).filter(|o| o.is_object()) {
+                    members.push(obj.clone());
+                }
+            }
+            for mut m in members {
+                if let Some(map) = m.as_object_mut()
+                    && !group_id.is_empty() && !map.contains_key("groupID") {
+                        map.insert(
+                            "groupID".to_string(),
+                            serde_json::Value::String(group_id.clone()),
+                        );
+                    }
+                emitted.push(m.to_string());
+            }
+        }
+        // GroupApplicationInfo events (1503, 1505, 1506)
+        content_type::JOIN_GROUP_APPLICATION
+        | content_type::GROUP_APPLICATION_ACCEPTED
+        | content_type::GROUP_APPLICATION_REJECTED => {
+            if let Some(mut map) = v.as_object().cloned() {
+                if let Some(g) = group_obj {
+                    if !map.contains_key("groupID")
+                        && let Some(id) = g.get("groupID") {
+                            map.insert("groupID".to_string(), id.clone());
+                        }
+                    if !map.contains_key("groupName")
+                        && let Some(name) = g.get("groupName") {
+                            map.insert("groupName".to_string(), name.clone());
+                        }
+                    if !map.contains_key("groupFaceURL")
+                        && let Some(face) = g.get("faceURL") {
+                            map.insert("groupFaceURL".to_string(), face.clone());
+                        }
+                }
+                emitted.push(serde_json::Value::Object(map).to_string());
+            }
+        }
+        _ => {}
+    }
+
+    (emitted, conv_ids)
 }
 
 #[cfg(test)]

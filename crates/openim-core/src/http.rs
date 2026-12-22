@@ -4,6 +4,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static HTTP_OP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+pub mod group_role_level {
+    pub const OWNER: i32 = 100;
+    pub const ADMIN: i32 = 60;
+    pub const MEMBER: i32 = 20;
+}
+
+pub mod group_member_filter {
+    pub const ALL: i32 = 0;
+    pub const OWNER: i32 = 1;
+    pub const ADMIN: i32 = 2;
+    pub const MEMBER: i32 = 3;
+    pub const ADMIN_AND_MEMBER: i32 = 4;
+    pub const OWNER_AND_ADMIN: i32 = 5;
+}
+
 /// 通用 API 外层响应
 #[derive(Deserialize)]
 struct ApiResp<T> {
@@ -128,6 +143,12 @@ pub struct GroupProfile {
     #[serde(rename = "faceURL")]
     pub face_url: String,
     pub member_count: u32,
+    #[serde(rename = "ownerUserID", default)]
+    pub owner_user_id: String,
+    #[serde(default)]
+    pub notification: String,
+    #[serde(default)]
+    pub status: i32,
 }
 
 /// 群成员信息（对应 sdkws.GroupMemberFullInfo）
@@ -149,7 +170,33 @@ pub struct GroupMemberProfile {
     #[serde(default)]
     pub mute_end_time: i64,
     #[serde(default)]
+    pub join_source: i32,
+    #[serde(rename = "inviterUserID", default)]
+    pub inviter_user_id: String,
+    #[serde(default)]
     pub ex: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupReqUserInfo {
+    #[serde(rename = "userID", default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub nickname: String,
+    #[serde(rename = "faceURL", default)]
+    pub face_url: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupReqGroupInfo {
+    #[serde(rename = "groupID", default)]
+    pub group_id: String,
+    #[serde(default)]
+    pub group_name: String,
+    #[serde(rename = "faceURL", default)]
+    pub face_url: String,
 }
 
 /// 进群申请记录（对应 sdkws.GroupRequest）
@@ -180,6 +227,38 @@ pub struct GroupRequestInfo {
     pub handle_time: i64,
     #[serde(default)]
     pub ex: String,
+    #[serde(default)]
+    pub user_info: Option<GroupReqUserInfo>,
+    #[serde(default)]
+    pub group_info: Option<GroupReqGroupInfo>,
+}
+
+impl GroupRequestInfo {
+    fn normalize(mut self) -> Self {
+        if let Some(u) = self.user_info.take() {
+            if self.user_id.is_empty() {
+                self.user_id = u.user_id;
+            }
+            if self.nickname.is_empty() {
+                self.nickname = u.nickname;
+            }
+            if self.user_face_url.is_empty() {
+                self.user_face_url = u.face_url;
+            }
+        }
+        if let Some(g) = self.group_info.take() {
+            if self.group_id.is_empty() {
+                self.group_id = g.group_id;
+            }
+            if self.group_name.is_empty() {
+                self.group_name = g.group_name;
+            }
+            if self.group_face_url.is_empty() {
+                self.group_face_url = g.face_url;
+            }
+        }
+        self
+    }
 }
 
 /// OpenIM REST API 通用客户端
@@ -503,6 +582,21 @@ impl OpenimHttpClient {
             "userID": user_id,
         });
         self.post_empty("/msg/revoke_msg", &body).await
+    }
+
+    /// 删除服务端指定会话中的消息（/msg/delete_msgs，仅对当前用户生效）
+    pub async fn delete_msgs(
+        &self,
+        user_id: &str,
+        conversation_id: &str,
+        seqs: &[i64],
+    ) -> Result<()> {
+        let body = serde_json::json!({
+            "conversationID": conversation_id,
+            "seqs": seqs,
+            "userID": user_id,
+        });
+        self.post_empty("/msg/delete_msgs", &body).await
     }
 
     /// 标记会话消息已读（/msg/mark_conversation_as_read）
@@ -880,10 +974,12 @@ impl OpenimHttpClient {
     pub async fn transfer_group_owner(
         &self,
         group_id: &str,
+        old_owner_user_id: &str,
         new_owner_user_id: &str,
     ) -> Result<()> {
         let body = serde_json::json!({
             "groupID": group_id,
+            "oldOwnerUserID": old_owner_user_id,
             "newOwnerUserID": new_owner_user_id,
         });
         self.post_empty("/group/transfer_group", &body).await
@@ -913,7 +1009,24 @@ impl OpenimHttpClient {
             },
         });
         let res: Resp = self.post("/group/get_group_member_list", &body).await?;
-        Ok(res.members.unwrap_or_default())
+        let mut members = res.members.unwrap_or_default();
+        if filter != group_member_filter::ALL {
+            members.retain(|m| match filter {
+                group_member_filter::OWNER => m.role_level == group_role_level::OWNER,
+                group_member_filter::ADMIN => m.role_level == group_role_level::ADMIN,
+                group_member_filter::MEMBER => m.role_level == group_role_level::MEMBER,
+                group_member_filter::ADMIN_AND_MEMBER => {
+                    m.role_level == group_role_level::ADMIN
+                        || m.role_level == group_role_level::MEMBER
+                }
+                group_member_filter::OWNER_AND_ADMIN => {
+                    m.role_level == group_role_level::OWNER
+                        || m.role_level == group_role_level::ADMIN
+                }
+                _ => true,
+            });
+        }
+        Ok(members)
     }
 
     /// 设置群成员角色或群昵称（/group/set_group_member_info）
@@ -993,7 +1106,12 @@ impl OpenimHttpClient {
         let res: Resp = self
             .post("/group/get_recv_group_applicationList", &body)
             .await?;
-        Ok(res.group_requests.unwrap_or_default())
+        Ok(res
+            .group_requests
+            .unwrap_or_default()
+            .into_iter()
+            .map(GroupRequestInfo::normalize)
+            .collect())
     }
 
     /// 获取自己发出的进群申请列表（/group/get_user_req_group_applicationList）
@@ -1015,7 +1133,12 @@ impl OpenimHttpClient {
         let res: Resp = self
             .post("/group/get_user_req_group_applicationList", &body)
             .await?;
-        Ok(res.group_requests.unwrap_or_default())
+        Ok(res
+            .group_requests
+            .unwrap_or_default()
+            .into_iter()
+            .map(GroupRequestInfo::normalize)
+            .collect())
     }
 
     /// 处理进群申请（/group/group_application_response，handle_result: 1=同意, -1=拒绝）

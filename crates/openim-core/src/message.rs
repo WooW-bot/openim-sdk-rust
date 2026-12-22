@@ -61,8 +61,18 @@ pub mod content_type {
     pub const CLEAR_CONVERSATION: i32 = 1703;
     pub const REVOKE_NOTIFICATION: i32 = 2101;
     pub const DELETE_MSGS_NOTIFICATION: i32 = 2102;
+    pub const SIGNAL_HAS_READ_RECEIPT: i32 = 2150;
     pub const HAS_READ_RECEIPT: i32 = 2200;
     pub const STREAM_MSG_NOTIFICATION: i32 = 2500;
+}
+
+pub mod group_at_type {
+    pub const AT_NORMAL: i32 = 0;
+    pub const AT_ME: i32 = 1;
+    pub const AT_ALL: i32 = 2;
+    pub const AT_ALL_AT_ME: i32 = 3;
+    pub const GROUP_NOTIFICATION: i32 = 4;
+    pub const AT_ALL_TAG: &str = "AtAllTag";
 }
 
 /// 文本消息（101）
