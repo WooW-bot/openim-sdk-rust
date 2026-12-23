@@ -1,14 +1,16 @@
 # openim-sdk-rust
 
-OpenIM 的 Rust SDK：WS（`pb` 默认 / `js`）+ HTTP + SQLite + Flutter FFI。
+[中文](./README.zh-CN.md)
 
-| Crate | 职责 |
+Rust SDK for OpenIM: WebSocket (`pb` default / `js`), HTTP API, SQLite cache, and Flutter FFI.
+
+| Crate | Purpose |
 | :--- | :--- |
-| `openim-protocol` | 编译 `../protocol` 生成 Protobuf 类型 |
-| `openim-core` | WS 长连接、HTTP 客户端、SQLite（`user_version = 1`）、消息元素 |
-| `openim-ffi` | `flutter_rust_bridge` 绑定层（`dev-auth` 默认关闭） |
+| `openim-protocol` | Compiles `../protocol` into Rust Protobuf types |
+| `openim-core` | WS client, HTTP client, SQLite (`user_version = 1`), message elements |
+| `openim-ffi` | `flutter_rust_bridge` bindings (`dev-auth` disabled by default) |
 
-## 最小示例（`openim-core`）
+## Quick Start (`openim-core`)
 
 ```rust
 let db = Arc::new(LocalDb::open("openim.db")?);
@@ -17,7 +19,7 @@ let client = ws::connect_with_http("ws://127.0.0.1:10001", "u1", &token, Platfor
 let mut events = client.subscribe();
 ```
 
-## 常用命令
+## Commands
 
 ```bash
 cargo test --lib --workspace
@@ -25,19 +27,19 @@ cargo check --tests --features dev-auth -p openim-core
 cargo clippy --lib --workspace
 ```
 
-## 关键 ID
+## Key IDs
 
-| 字段 | 作用域 | 格式 |
+| Field | Scope | Format |
 | :--- | :--- | :--- |
-| `client_msg_id` | 消息去重 / 幂等 | 32 位 MD5 hex（`now_ms + send_id + seq + 16B rand`） |
-| `operationID` | 链路追踪 | `{prefix}_{unix_ms}_{seq}_{rand16}` |
-| `msgIncr` | 单条 WS 请求-回包配对 | `rust_{unix_ms}_{seq}` |
+| `client_msg_id` | Message deduplication / idempotency | 32-char MD5 hex (`now_ms + send_id + seq + 16B rand`) |
+| `operationID` | Request tracing | `{prefix}_{unix_ms}_{seq}_{rand16}` |
+| `msgIncr` | Single WS request-response pairing | `rust_{unix_ms}_{seq}` |
 
-## 硬约束
+## Hard Rules
 
-- **HTTP `*wrapperspb.*` 字段**：服务端用 Go `json.Unmarshal`，必须用 `http::pb_wrapper(v)` 发 `{"value": v}`。
-- **Go `nil` 切片**：反序列化数组字段用 `Option<Vec<T>>` 或 `http::null_vec`，别只写 `#[serde(default)]`。
-- **WS 常量**：新增 `reqIdentifier` / 错误码统一放 `ws/constants.rs`。
-- **日志**：统一 `log::*`，禁用 `println!` / `eprintln!`。
-- **生成代码**：改 `../protocol/*.proto`，不要手改 `frb_generated.rs` 或生成的 proto Rust 文件。
-- **代理**：跟随系统环境，不调用 `.no_proxy()`。
+- **HTTP `*wrapperspb.*` fields**: server uses Go `json.Unmarshal`; always use `http::pb_wrapper(v)` (`{"value": v}`).
+- **Go `nil` slices**: deserialize array fields with `Option<Vec<T>>` or `http::null_vec`, not bare `#[serde(default)]`.
+- **WS constants**: add `reqIdentifier` / error codes in `ws/constants.rs`.
+- **Logging**: use `log::*`, never `println!` / `eprintln!`.
+- **Generated code**: edit `../protocol/*.proto`; never hand-edit `frb_generated.rs` or generated proto Rust files.
+- **Proxy**: follow system environment; do not call `.no_proxy()`.
