@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1342712953;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -610967549;
 
 // Section: executor
 
@@ -47,7 +47,7 @@ flutter_rust_bridge::frb_generated_default_handler!();
 
 // Section: wire_funcs
 
-fn wire__crate__api__accept_friend_application_impl(
+fn wire__crate__api__friend__accept_friend_application_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -75,9 +75,11 @@ fn wire__crate__api__accept_friend_application_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::accept_friend_application(api_from_user_id, api_handle_msg)
-                                .await?;
+                        let output_ok = crate::api::friend::accept_friend_application(
+                            api_from_user_id,
+                            api_handle_msg,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -86,7 +88,7 @@ fn wire__crate__api__accept_friend_application_impl(
         },
     )
 }
-fn wire__crate__api__accept_group_application_impl(
+fn wire__crate__api__group__accept_group_application_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -115,7 +117,7 @@ fn wire__crate__api__accept_group_application_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::accept_group_application(
+                        let output_ok = crate::api::group::accept_group_application(
                             api_group_id,
                             api_from_user_id,
                             api_handle_msg,
@@ -129,7 +131,7 @@ fn wire__crate__api__accept_group_application_impl(
         },
     )
 }
-fn wire__crate__api__add_black_impl(
+fn wire__crate__api__friend__add_black_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -157,7 +159,8 @@ fn wire__crate__api__add_black_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::add_black(api_black_user_id, api_ex).await?;
+                        let output_ok =
+                            crate::api::friend::add_black(api_black_user_id, api_ex).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -166,7 +169,7 @@ fn wire__crate__api__add_black_impl(
         },
     )
 }
-fn wire__crate__api__add_friend_impl(
+fn wire__crate__api__friend__add_friend_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -194,7 +197,8 @@ fn wire__crate__api__add_friend_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::add_friend(api_to_user_id, api_req_msg).await?;
+                        let output_ok =
+                            crate::api::friend::add_friend(api_to_user_id, api_req_msg).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -203,7 +207,7 @@ fn wire__crate__api__add_friend_impl(
         },
     )
 }
-fn wire__crate__api__check_friend_impl(
+fn wire__crate__api__friend__check_friend_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -230,7 +234,7 @@ fn wire__crate__api__check_friend_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::check_friend(api_user_ids).await?;
+                        let output_ok = crate::api::friend::check_friend(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -239,7 +243,7 @@ fn wire__crate__api__check_friend_impl(
         },
     )
 }
-fn wire__crate__api__clear_conversation_messages_impl(
+fn wire__crate__api__message__clear_conversation_messages_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -267,7 +271,8 @@ fn wire__crate__api__clear_conversation_messages_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::clear_conversation_messages(api_conversation_id).await?;
+                            crate::api::message::clear_conversation_messages(api_conversation_id)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -276,7 +281,7 @@ fn wire__crate__api__clear_conversation_messages_impl(
         },
     )
 }
-fn wire__crate__api__create_card_message_impl(
+fn wire__crate__api__message__create_card_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -306,7 +311,7 @@ fn wire__crate__api__create_card_message_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_card_message(
+                        let output_ok = crate::api::message::create_card_message(
                             api_user_id,
                             api_nickname,
                             api_face_url,
@@ -319,7 +324,7 @@ fn wire__crate__api__create_card_message_impl(
         },
     )
 }
-fn wire__crate__api__create_custom_message_impl(
+fn wire__crate__api__message__create_custom_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -348,7 +353,7 @@ fn wire__crate__api__create_custom_message_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_custom_message(
+                        let output_ok = crate::api::message::create_custom_message(
                             api_data,
                             api_description,
                             api_extension,
@@ -360,7 +365,7 @@ fn wire__crate__api__create_custom_message_impl(
         },
     )
 }
-fn wire__crate__api__create_face_message_impl(
+fn wire__crate__api__message__create_face_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -388,7 +393,8 @@ fn wire__crate__api__create_face_message_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_face_message(api_index, api_data)?;
+                        let output_ok =
+                            crate::api::message::create_face_message(api_index, api_data)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -396,7 +402,7 @@ fn wire__crate__api__create_face_message_impl(
         },
     )
 }
-fn wire__crate__api__create_file_message_by_url_impl(
+fn wire__crate__api__message__create_file_message_by_url_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -426,7 +432,7 @@ fn wire__crate__api__create_file_message_by_url_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_file_message_by_url(
+                        let output_ok = crate::api::message::create_file_message_by_url(
                             api_url,
                             api_file_name,
                             api_file_size,
@@ -439,7 +445,7 @@ fn wire__crate__api__create_file_message_by_url_impl(
         },
     )
 }
-fn wire__crate__api__create_forward_message_impl(
+fn wire__crate__api__message__create_forward_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -467,9 +473,11 @@ fn wire__crate__api__create_forward_message_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::create_forward_message(api_conversation_id, api_seq)
-                                .await?;
+                        let output_ok = crate::api::message::create_forward_message(
+                            api_conversation_id,
+                            api_seq,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -478,7 +486,7 @@ fn wire__crate__api__create_forward_message_impl(
         },
     )
 }
-fn wire__crate__api__create_group_impl(
+fn wire__crate__api__group__create_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -509,7 +517,7 @@ fn wire__crate__api__create_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::create_group(
+                        let output_ok = crate::api::group::create_group(
                             api_group_name,
                             api_face_url,
                             api_introduction,
@@ -525,7 +533,7 @@ fn wire__crate__api__create_group_impl(
         },
     )
 }
-fn wire__crate__api__create_image_message_by_url_impl(
+fn wire__crate__api__message__create_image_message_by_url_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -554,8 +562,9 @@ fn wire__crate__api__create_image_message_by_url_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok =
-                            crate::api::create_image_message_by_url(api_url, api_size, api_mime)?;
+                        let output_ok = crate::api::message::create_image_message_by_url(
+                            api_url, api_size, api_mime,
+                        )?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -563,7 +572,7 @@ fn wire__crate__api__create_image_message_by_url_impl(
         },
     )
 }
-fn wire__crate__api__create_location_message_impl(
+fn wire__crate__api__message__create_location_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -592,7 +601,7 @@ fn wire__crate__api__create_location_message_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_location_message(
+                        let output_ok = crate::api::message::create_location_message(
                             api_description,
                             api_longitude,
                             api_latitude,
@@ -604,7 +613,7 @@ fn wire__crate__api__create_location_message_impl(
         },
     )
 }
-fn wire__crate__api__create_quote_message_impl(
+fn wire__crate__api__message__create_quote_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -633,7 +642,7 @@ fn wire__crate__api__create_quote_message_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::create_quote_message(
+                        let output_ok = crate::api::message::create_quote_message(
                             api_conversation_id,
                             api_quoted_seq,
                             api_text,
@@ -647,7 +656,7 @@ fn wire__crate__api__create_quote_message_impl(
         },
     )
 }
-fn wire__crate__api__create_sound_message_by_url_impl(
+fn wire__crate__api__message__create_sound_message_by_url_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -677,7 +686,7 @@ fn wire__crate__api__create_sound_message_by_url_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_sound_message_by_url(
+                        let output_ok = crate::api::message::create_sound_message_by_url(
                             api_url,
                             api_size,
                             api_duration,
@@ -690,7 +699,7 @@ fn wire__crate__api__create_sound_message_by_url_impl(
         },
     )
 }
-fn wire__crate__api__create_text_message_impl(
+fn wire__crate__api__message__create_text_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -717,7 +726,7 @@ fn wire__crate__api__create_text_message_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_text_message(api_text)?;
+                        let output_ok = crate::api::message::create_text_message(api_text)?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -725,7 +734,7 @@ fn wire__crate__api__create_text_message_impl(
         },
     )
 }
-fn wire__crate__api__create_video_message_by_url_impl(
+fn wire__crate__api__message__create_video_message_by_url_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -756,7 +765,7 @@ fn wire__crate__api__create_video_message_by_url_impl(
             move |context| {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
-                        let output_ok = crate::api::create_video_message_by_url(
+                        let output_ok = crate::api::message::create_video_message_by_url(
                             api_video_url,
                             api_video_size,
                             api_duration,
@@ -770,7 +779,7 @@ fn wire__crate__api__create_video_message_by_url_impl(
         },
     )
 }
-fn wire__crate__api__delete_all_conversation_from_local_impl(
+fn wire__crate__api__conversation__delete_all_conversation_from_local_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -796,7 +805,8 @@ fn wire__crate__api__delete_all_conversation_from_local_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::delete_all_conversation_from_local().await?;
+                        let output_ok =
+                            crate::api::conversation::delete_all_conversation_from_local().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -805,7 +815,7 @@ fn wire__crate__api__delete_all_conversation_from_local_impl(
         },
     )
 }
-fn wire__crate__api__delete_conversation_impl(
+fn wire__crate__api__conversation__delete_conversation_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -833,7 +843,8 @@ fn wire__crate__api__delete_conversation_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::delete_conversation(api_conversation_id).await?;
+                            crate::api::conversation::delete_conversation(api_conversation_id)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -842,7 +853,7 @@ fn wire__crate__api__delete_conversation_impl(
         },
     )
 }
-fn wire__crate__api__delete_friend_impl(
+fn wire__crate__api__friend__delete_friend_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -869,7 +880,8 @@ fn wire__crate__api__delete_friend_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::delete_friend(api_friend_user_id).await?;
+                        let output_ok =
+                            crate::api::friend::delete_friend(api_friend_user_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -878,7 +890,7 @@ fn wire__crate__api__delete_friend_impl(
         },
     )
 }
-fn wire__crate__api__delete_message_impl(
+fn wire__crate__api__message__delete_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -907,7 +919,8 @@ fn wire__crate__api__delete_message_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::delete_message(api_conversation_id, api_seq).await?;
+                            crate::api::message::delete_message(api_conversation_id, api_seq)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -916,7 +929,7 @@ fn wire__crate__api__delete_message_impl(
         },
     )
 }
-fn wire__crate__api__dismiss_group_impl(
+fn wire__crate__api__group__dismiss_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -943,7 +956,7 @@ fn wire__crate__api__dismiss_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::dismiss_group(api_group_id).await?;
+                        let output_ok = crate::api::group::dismiss_group(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -952,7 +965,7 @@ fn wire__crate__api__dismiss_group_impl(
         },
     )
 }
-fn wire__crate__api__find_message_list_impl(
+fn wire__crate__api__message__find_message_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -980,9 +993,11 @@ fn wire__crate__api__find_message_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::find_message_list(api_conversation_id, api_client_msg_ids)
-                                .await?;
+                        let output_ok = crate::api::message::find_message_list(
+                            api_conversation_id,
+                            api_client_msg_ids,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -991,7 +1006,7 @@ fn wire__crate__api__find_message_list_impl(
         },
     )
 }
-fn wire__crate__api__get_advanced_history_message_list_impl(
+fn wire__crate__api__message__get_advanced_history_message_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1020,7 +1035,7 @@ fn wire__crate__api__get_advanced_history_message_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_advanced_history_message_list(
+                        let output_ok = crate::api::message::get_advanced_history_message_list(
                             api_conversation_id,
                             api_start_seq,
                             api_count,
@@ -1034,7 +1049,7 @@ fn wire__crate__api__get_advanced_history_message_list_impl(
         },
     )
 }
-fn wire__crate__api__get_advanced_history_message_list_reverse_impl(
+fn wire__crate__api__message__get_advanced_history_message_list_reverse_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1063,12 +1078,13 @@ fn wire__crate__api__get_advanced_history_message_list_reverse_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_advanced_history_message_list_reverse(
-                            api_conversation_id,
-                            api_start_seq,
-                            api_count,
-                        )
-                        .await?;
+                        let output_ok =
+                            crate::api::message::get_advanced_history_message_list_reverse(
+                                api_conversation_id,
+                                api_start_seq,
+                                api_count,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1077,7 +1093,7 @@ fn wire__crate__api__get_advanced_history_message_list_reverse_impl(
         },
     )
 }
-fn wire__crate__api__get_black_list_impl(
+fn wire__crate__api__friend__get_black_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1103,7 +1119,7 @@ fn wire__crate__api__get_black_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_black_list().await?;
+                        let output_ok = crate::api::friend::get_black_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1112,7 +1128,7 @@ fn wire__crate__api__get_black_list_impl(
         },
     )
 }
-fn wire__crate__api__get_conversation_id_by_session_type_impl(
+fn wire__crate__api__conversation__get_conversation_id_by_session_type_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1140,11 +1156,12 @@ fn wire__crate__api__get_conversation_id_by_session_type_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_conversation_id_by_session_type(
-                            api_source_id,
-                            api_session_type,
-                        )
-                        .await?;
+                        let output_ok =
+                            crate::api::conversation::get_conversation_id_by_session_type(
+                                api_source_id,
+                                api_session_type,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1153,7 +1170,7 @@ fn wire__crate__api__get_conversation_id_by_session_type_impl(
         },
     )
 }
-fn wire__crate__api__get_conversation_list_split_impl(
+fn wire__crate__api__conversation__get_conversation_list_split_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1181,8 +1198,10 @@ fn wire__crate__api__get_conversation_list_split_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::get_conversation_list_split(api_offset, api_count).await?;
+                        let output_ok = crate::api::conversation::get_conversation_list_split(
+                            api_offset, api_count,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1191,7 +1210,7 @@ fn wire__crate__api__get_conversation_list_split_impl(
         },
     )
 }
-fn wire__crate__api__get_conversation_recv_message_opt_impl(
+fn wire__crate__api__conversation__get_conversation_recv_message_opt_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1219,8 +1238,10 @@ fn wire__crate__api__get_conversation_recv_message_opt_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_conversation_recv_message_opt(api_conversation_ids)
-                                .await?;
+                            crate::api::conversation::get_conversation_recv_message_opt(
+                                api_conversation_ids,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1229,7 +1250,7 @@ fn wire__crate__api__get_conversation_recv_message_opt_impl(
         },
     )
 }
-fn wire__crate__api__get_designated_friends_info_impl(
+fn wire__crate__api__friend__get_designated_friends_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1257,7 +1278,7 @@ fn wire__crate__api__get_designated_friends_info_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_designated_friends_info(api_user_ids).await?;
+                            crate::api::friend::get_designated_friends_info(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1266,7 +1287,7 @@ fn wire__crate__api__get_designated_friends_info_impl(
         },
     )
 }
-fn wire__crate__api__get_friend_list_impl(
+fn wire__crate__api__friend__get_friend_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1292,7 +1313,7 @@ fn wire__crate__api__get_friend_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_friend_list().await?;
+                        let output_ok = crate::api::friend::get_friend_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1301,7 +1322,7 @@ fn wire__crate__api__get_friend_list_impl(
         },
     )
 }
-fn wire__crate__api__get_friend_list_page_impl(
+fn wire__crate__api__friend__get_friend_list_page_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1330,7 +1351,7 @@ fn wire__crate__api__get_friend_list_page_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_friend_list_page(api_offset, api_count).await?;
+                            crate::api::friend::get_friend_list_page(api_offset, api_count).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1339,7 +1360,7 @@ fn wire__crate__api__get_friend_list_page_impl(
         },
     )
 }
-fn wire__crate__api__get_group_application_unhandled_count_impl(
+fn wire__crate__api__group__get_group_application_unhandled_count_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1367,7 +1388,8 @@ fn wire__crate__api__get_group_application_unhandled_count_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_group_application_unhandled_count(api_time).await?;
+                            crate::api::group::get_group_application_unhandled_count(api_time)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1376,7 +1398,7 @@ fn wire__crate__api__get_group_application_unhandled_count_impl(
         },
     )
 }
-fn wire__crate__api__get_group_member_list_impl(
+fn wire__crate__api__group__get_group_member_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1406,7 +1428,7 @@ fn wire__crate__api__get_group_member_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_group_member_list(
+                        let output_ok = crate::api::group::get_group_member_list(
                             api_group_id,
                             api_filter,
                             api_page_number,
@@ -1421,7 +1443,7 @@ fn wire__crate__api__get_group_member_list_impl(
         },
     )
 }
-fn wire__crate__api__get_group_member_list_by_join_time_impl(
+fn wire__crate__api__group__get_group_member_list_by_join_time_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1452,7 +1474,7 @@ fn wire__crate__api__get_group_member_list_by_join_time_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_group_member_list_by_join_time(
+                        let output_ok = crate::api::group::get_group_member_list_by_join_time(
                             api_group_id,
                             api_join_time_begin,
                             api_join_time_end,
@@ -1468,7 +1490,7 @@ fn wire__crate__api__get_group_member_list_by_join_time_impl(
         },
     )
 }
-fn wire__crate__api__get_group_members_info_impl(
+fn wire__crate__api__group__get_group_members_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1497,7 +1519,8 @@ fn wire__crate__api__get_group_members_info_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_group_members_info(api_group_id, api_user_ids).await?;
+                            crate::api::group::get_group_members_info(api_group_id, api_user_ids)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1506,7 +1529,7 @@ fn wire__crate__api__get_group_members_info_impl(
         },
     )
 }
-fn wire__crate__api__get_group_owner_and_admin_impl(
+fn wire__crate__api__group__get_group_owner_and_admin_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1533,7 +1556,8 @@ fn wire__crate__api__get_group_owner_and_admin_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_group_owner_and_admin(api_group_id).await?;
+                        let output_ok =
+                            crate::api::group::get_group_owner_and_admin(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1542,7 +1566,7 @@ fn wire__crate__api__get_group_owner_and_admin_impl(
         },
     )
 }
-fn wire__crate__api__get_groups_info_impl(
+fn wire__crate__api__group__get_groups_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1569,7 +1593,7 @@ fn wire__crate__api__get_groups_info_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_groups_info(api_group_ids).await?;
+                        let output_ok = crate::api::group::get_groups_info(api_group_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1578,7 +1602,7 @@ fn wire__crate__api__get_groups_info_impl(
         },
     )
 }
-fn wire__crate__api__get_history_messages_impl(
+fn wire__crate__api__message__get_history_messages_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1607,7 +1631,7 @@ fn wire__crate__api__get_history_messages_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_history_messages(
+                        let output_ok = crate::api::message::get_history_messages(
                             api_conversation_id,
                             api_start_seq,
                             api_count,
@@ -1621,7 +1645,7 @@ fn wire__crate__api__get_history_messages_impl(
         },
     )
 }
-fn wire__crate__api__get_joined_group_list_page_impl(
+fn wire__crate__api__group__get_joined_group_list_page_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1650,7 +1674,8 @@ fn wire__crate__api__get_joined_group_list_page_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_joined_group_list_page(api_offset, api_count).await?;
+                            crate::api::group::get_joined_group_list_page(api_offset, api_count)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1659,7 +1684,7 @@ fn wire__crate__api__get_joined_group_list_page_impl(
         },
     )
 }
-fn wire__crate__api__get_joined_groups_impl(
+fn wire__crate__api__group__get_joined_groups_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1685,7 +1710,7 @@ fn wire__crate__api__get_joined_groups_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_joined_groups().await?;
+                        let output_ok = crate::api::group::get_joined_groups().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1694,7 +1719,7 @@ fn wire__crate__api__get_joined_groups_impl(
         },
     )
 }
-fn wire__crate__api__get_local_black_list_impl(
+fn wire__crate__api__friend__get_local_black_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1720,7 +1745,7 @@ fn wire__crate__api__get_local_black_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_local_black_list().await?;
+                        let output_ok = crate::api::friend::get_local_black_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1729,7 +1754,7 @@ fn wire__crate__api__get_local_black_list_impl(
         },
     )
 }
-fn wire__crate__api__get_local_friend_list_impl(
+fn wire__crate__api__friend__get_local_friend_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1755,7 +1780,7 @@ fn wire__crate__api__get_local_friend_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_local_friend_list().await?;
+                        let output_ok = crate::api::friend::get_local_friend_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1764,7 +1789,7 @@ fn wire__crate__api__get_local_friend_list_impl(
         },
     )
 }
-fn wire__crate__api__get_local_group_member_list_impl(
+fn wire__crate__api__group__get_local_group_member_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1792,7 +1817,7 @@ fn wire__crate__api__get_local_group_member_list_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_local_group_member_list(api_group_id).await?;
+                            crate::api::group::get_local_group_member_list(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1801,7 +1826,7 @@ fn wire__crate__api__get_local_group_member_list_impl(
         },
     )
 }
-fn wire__crate__api__get_local_joined_groups_impl(
+fn wire__crate__api__group__get_local_joined_groups_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1827,7 +1852,7 @@ fn wire__crate__api__get_local_joined_groups_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_local_joined_groups().await?;
+                        let output_ok = crate::api::group::get_local_joined_groups().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1836,7 +1861,7 @@ fn wire__crate__api__get_local_joined_groups_impl(
         },
     )
 }
-fn wire__crate__api__get_local_recv_friend_application_list_impl(
+fn wire__crate__api__friend__get_local_recv_friend_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1863,7 +1888,7 @@ fn wire__crate__api__get_local_recv_friend_application_list_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_local_recv_friend_application_list().await?;
+                            crate::api::friend::get_local_recv_friend_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1872,7 +1897,7 @@ fn wire__crate__api__get_local_recv_friend_application_list_impl(
         },
     )
 }
-fn wire__crate__api__get_local_recv_group_application_list_impl(
+fn wire__crate__api__group__get_local_recv_group_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1898,7 +1923,8 @@ fn wire__crate__api__get_local_recv_group_application_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_local_recv_group_application_list().await?;
+                        let output_ok =
+                            crate::api::group::get_local_recv_group_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -1977,7 +2003,7 @@ fn wire__crate__api__get_login_user_impl(
         },
     )
 }
-fn wire__crate__api__get_multiple_conversation_impl(
+fn wire__crate__api__conversation__get_multiple_conversation_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2004,8 +2030,10 @@ fn wire__crate__api__get_multiple_conversation_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::get_multiple_conversation(api_conversation_ids).await?;
+                        let output_ok = crate::api::conversation::get_multiple_conversation(
+                            api_conversation_ids,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2014,7 +2042,7 @@ fn wire__crate__api__get_multiple_conversation_impl(
         },
     )
 }
-fn wire__crate__api__get_one_conversation_impl(
+fn wire__crate__api__conversation__get_one_conversation_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2042,9 +2070,11 @@ fn wire__crate__api__get_one_conversation_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::get_one_conversation(api_session_type, api_source_id)
-                                .await?;
+                        let output_ok = crate::api::conversation::get_one_conversation(
+                            api_session_type,
+                            api_source_id,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2053,7 +2083,7 @@ fn wire__crate__api__get_one_conversation_impl(
         },
     )
 }
-fn wire__crate__api__get_recv_friend_application_list_impl(
+fn wire__crate__api__friend__get_recv_friend_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2079,7 +2109,8 @@ fn wire__crate__api__get_recv_friend_application_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_recv_friend_application_list().await?;
+                        let output_ok =
+                            crate::api::friend::get_recv_friend_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2088,7 +2119,7 @@ fn wire__crate__api__get_recv_friend_application_list_impl(
         },
     )
 }
-fn wire__crate__api__get_recv_group_application_list_impl(
+fn wire__crate__api__group__get_recv_group_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2114,7 +2145,8 @@ fn wire__crate__api__get_recv_group_application_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_recv_group_application_list().await?;
+                        let output_ok =
+                            crate::api::group::get_recv_group_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2123,7 +2155,7 @@ fn wire__crate__api__get_recv_group_application_list_impl(
         },
     )
 }
-fn wire__crate__api__get_self_friend_application_list_impl(
+fn wire__crate__api__friend__get_self_friend_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2149,7 +2181,8 @@ fn wire__crate__api__get_self_friend_application_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_self_friend_application_list().await?;
+                        let output_ok =
+                            crate::api::friend::get_self_friend_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2158,7 +2191,7 @@ fn wire__crate__api__get_self_friend_application_list_impl(
         },
     )
 }
-fn wire__crate__api__get_self_group_application_list_impl(
+fn wire__crate__api__group__get_self_group_application_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2184,7 +2217,8 @@ fn wire__crate__api__get_self_group_application_list_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_self_group_application_list().await?;
+                        let output_ok =
+                            crate::api::group::get_self_group_application_list().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2193,7 +2227,7 @@ fn wire__crate__api__get_self_group_application_list_impl(
         },
     )
 }
-fn wire__crate__api__get_self_user_info_impl(
+fn wire__crate__api__user__get_self_user_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2219,7 +2253,7 @@ fn wire__crate__api__get_self_user_info_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_self_user_info().await?;
+                        let output_ok = crate::api::user::get_self_user_info().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2228,7 +2262,7 @@ fn wire__crate__api__get_self_user_info_impl(
         },
     )
 }
-fn wire__crate__api__get_subscribe_users_status_impl(
+fn wire__crate__api__user__get_subscribe_users_status_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2254,7 +2288,7 @@ fn wire__crate__api__get_subscribe_users_status_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_subscribe_users_status().await?;
+                        let output_ok = crate::api::user::get_subscribe_users_status().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2263,7 +2297,7 @@ fn wire__crate__api__get_subscribe_users_status_impl(
         },
     )
 }
-fn wire__crate__api__get_total_unread_msg_count_impl(
+fn wire__crate__api__conversation__get_total_unread_msg_count_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2289,7 +2323,8 @@ fn wire__crate__api__get_total_unread_msg_count_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_total_unread_msg_count().await?;
+                        let output_ok =
+                            crate::api::conversation::get_total_unread_msg_count().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2298,7 +2333,7 @@ fn wire__crate__api__get_total_unread_msg_count_impl(
         },
     )
 }
-fn wire__crate__api__get_user_client_config_impl(
+fn wire__crate__api__user__get_user_client_config_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2324,7 +2359,7 @@ fn wire__crate__api__get_user_client_config_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_user_client_config().await?;
+                        let output_ok = crate::api::user::get_user_client_config().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2333,7 +2368,7 @@ fn wire__crate__api__get_user_client_config_impl(
         },
     )
 }
-fn wire__crate__api__get_user_status_impl(
+fn wire__crate__api__user__get_user_status_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2360,7 +2395,7 @@ fn wire__crate__api__get_user_status_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_user_status(api_user_ids).await?;
+                        let output_ok = crate::api::user::get_user_status(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2369,7 +2404,7 @@ fn wire__crate__api__get_user_status_impl(
         },
     )
 }
-fn wire__crate__api__get_users_in_group_impl(
+fn wire__crate__api__group__get_users_in_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2398,7 +2433,8 @@ fn wire__crate__api__get_users_in_group_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::get_users_in_group(api_group_id, api_user_ids).await?;
+                            crate::api::group::get_users_in_group(api_group_id, api_user_ids)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2407,7 +2443,7 @@ fn wire__crate__api__get_users_in_group_impl(
         },
     )
 }
-fn wire__crate__api__get_users_info_impl(
+fn wire__crate__api__user__get_users_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2434,7 +2470,7 @@ fn wire__crate__api__get_users_info_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_users_info(api_user_ids).await?;
+                        let output_ok = crate::api::user::get_users_info(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2443,7 +2479,7 @@ fn wire__crate__api__get_users_info_impl(
         },
     )
 }
-fn wire__crate__api__get_users_info_with_cache_impl(
+fn wire__crate__api__user__get_users_info_with_cache_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2470,7 +2506,8 @@ fn wire__crate__api__get_users_info_with_cache_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::get_users_info_with_cache(api_user_ids).await?;
+                        let output_ok =
+                            crate::api::user::get_users_info_with_cache(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2479,7 +2516,7 @@ fn wire__crate__api__get_users_info_with_cache_impl(
         },
     )
 }
-fn wire__crate__api__hide_conversation_impl(
+fn wire__crate__api__conversation__hide_conversation_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2506,7 +2543,9 @@ fn wire__crate__api__hide_conversation_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::hide_conversation(api_conversation_id).await?;
+                        let output_ok =
+                            crate::api::conversation::hide_conversation(api_conversation_id)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2594,7 +2633,7 @@ fn wire__crate__api__init_sdk_impl(
         },
     )
 }
-fn wire__crate__api__insert_group_message_to_local_storage_impl(
+fn wire__crate__api__message__insert_group_message_to_local_storage_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2618,12 +2657,12 @@ fn wire__crate__api__insert_group_message_to_local_storage_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_group_id = <String>::sse_decode(&mut deserializer);
             let api_send_id = <String>::sse_decode(&mut deserializer);
-            let api_draft = <crate::api::FfiDraftMessage>::sse_decode(&mut deserializer);
+            let api_draft = <crate::api::types::FfiDraftMessage>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::insert_group_message_to_local_storage(
+                        let output_ok = crate::api::message::insert_group_message_to_local_storage(
                             api_group_id,
                             api_send_id,
                             api_draft,
@@ -2637,7 +2676,7 @@ fn wire__crate__api__insert_group_message_to_local_storage_impl(
         },
     )
 }
-fn wire__crate__api__insert_single_message_to_local_storage_impl(
+fn wire__crate__api__message__insert_single_message_to_local_storage_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2661,17 +2700,18 @@ fn wire__crate__api__insert_single_message_to_local_storage_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_recv_id = <String>::sse_decode(&mut deserializer);
             let api_send_id = <String>::sse_decode(&mut deserializer);
-            let api_draft = <crate::api::FfiDraftMessage>::sse_decode(&mut deserializer);
+            let api_draft = <crate::api::types::FfiDraftMessage>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::insert_single_message_to_local_storage(
-                            api_recv_id,
-                            api_send_id,
-                            api_draft,
-                        )
-                        .await?;
+                        let output_ok =
+                            crate::api::message::insert_single_message_to_local_storage(
+                                api_recv_id,
+                                api_send_id,
+                                api_draft,
+                            )
+                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2680,7 +2720,7 @@ fn wire__crate__api__insert_single_message_to_local_storage_impl(
         },
     )
 }
-fn wire__crate__api__invite_user_to_group_impl(
+fn wire__crate__api__group__invite_user_to_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2709,7 +2749,7 @@ fn wire__crate__api__invite_user_to_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::invite_user_to_group(
+                        let output_ok = crate::api::group::invite_user_to_group(
                             api_group_id,
                             api_reason,
                             api_user_ids,
@@ -2723,7 +2763,7 @@ fn wire__crate__api__invite_user_to_group_impl(
         },
     )
 }
-fn wire__crate__api__is_joined_group_impl(
+fn wire__crate__api__group__is_joined_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2750,7 +2790,7 @@ fn wire__crate__api__is_joined_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::is_joined_group(api_group_id).await?;
+                        let output_ok = crate::api::group::is_joined_group(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2759,7 +2799,7 @@ fn wire__crate__api__is_joined_group_impl(
         },
     )
 }
-fn wire__crate__api__join_group_impl(
+fn wire__crate__api__group__join_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2788,9 +2828,12 @@ fn wire__crate__api__join_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::join_group(api_group_id, api_req_msg, api_join_source)
-                                .await?;
+                        let output_ok = crate::api::group::join_group(
+                            api_group_id,
+                            api_req_msg,
+                            api_join_source,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2799,7 +2842,7 @@ fn wire__crate__api__join_group_impl(
         },
     )
 }
-fn wire__crate__api__kick_group_member_impl(
+fn wire__crate__api__group__kick_group_member_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2828,9 +2871,12 @@ fn wire__crate__api__kick_group_member_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::kick_group_member(api_group_id, api_reason, api_user_ids)
-                                .await?;
+                        let output_ok = crate::api::group::kick_group_member(
+                            api_group_id,
+                            api_reason,
+                            api_user_ids,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2839,7 +2885,7 @@ fn wire__crate__api__kick_group_member_impl(
         },
     )
 }
-fn wire__crate__api__list_conversations_impl(
+fn wire__crate__api__conversation__list_conversations_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2865,7 +2911,7 @@ fn wire__crate__api__list_conversations_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::list_conversations().await?;
+                        let output_ok = crate::api::conversation::list_conversations().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2897,7 +2943,7 @@ fn wire__crate__api__listen_events_impl(
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_sink = <StreamSink<
-                crate::api::FfiEvent,
+                crate::api::types::FfiEvent,
                 flutter_rust_bridge::for_generated::SseCodec,
             >>::sse_decode(&mut deserializer);
             deserializer.end();
@@ -2905,51 +2951,6 @@ fn wire__crate__api__listen_events_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok = crate::api::listen_events(api_sink).await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
-fn wire__crate__api__login_and_connect_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "login_and_connect",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_api_addr = <String>::sse_decode(&mut deserializer);
-            let api_ws_addr = <String>::sse_decode(&mut deserializer);
-            let api_user_id = <String>::sse_decode(&mut deserializer);
-            let api_db_path = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                    (move || async move {
-                        let output_ok = crate::api::login_and_connect(
-                            api_api_addr,
-                            api_ws_addr,
-                            api_user_id,
-                            api_db_path,
-                        )
-                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3042,7 +3043,7 @@ fn wire__crate__api__logout_impl(
         },
     )
 }
-fn wire__crate__api__mark_conversation_read_impl(
+fn wire__crate__api__conversation__mark_conversation_read_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3070,7 +3071,8 @@ fn wire__crate__api__mark_conversation_read_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::mark_conversation_read(api_conversation_id).await?;
+                            crate::api::conversation::mark_conversation_read(api_conversation_id)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3079,7 +3081,7 @@ fn wire__crate__api__mark_conversation_read_impl(
         },
     )
 }
-fn wire__crate__api__mark_messages_read_impl(
+fn wire__crate__api__message__mark_messages_read_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3108,7 +3110,7 @@ fn wire__crate__api__mark_messages_read_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::mark_messages_read(
+                        let output_ok = crate::api::message::mark_messages_read(
                             api_conversation_id,
                             api_has_read_seq,
                             api_seqs,
@@ -3122,7 +3124,7 @@ fn wire__crate__api__mark_messages_read_impl(
         },
     )
 }
-fn wire__crate__api__mute_group_impl(
+fn wire__crate__api__group__mute_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3150,7 +3152,8 @@ fn wire__crate__api__mute_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::mute_group(api_group_id, api_mute).await?;
+                        let output_ok =
+                            crate::api::group::mute_group(api_group_id, api_mute).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3159,7 +3162,7 @@ fn wire__crate__api__mute_group_impl(
         },
     )
 }
-fn wire__crate__api__mute_group_member_impl(
+fn wire__crate__api__group__mute_group_member_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3188,7 +3191,7 @@ fn wire__crate__api__mute_group_member_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::mute_group_member(
+                        let output_ok = crate::api::group::mute_group_member(
                             api_group_id,
                             api_user_id,
                             api_muted_seconds,
@@ -3237,7 +3240,7 @@ fn wire__crate__api__network_status_changed_impl(
         },
     )
 }
-fn wire__crate__api__quit_group_impl(
+fn wire__crate__api__group__quit_group_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3264,7 +3267,7 @@ fn wire__crate__api__quit_group_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::quit_group(api_group_id).await?;
+                        let output_ok = crate::api::group::quit_group(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3273,7 +3276,7 @@ fn wire__crate__api__quit_group_impl(
         },
     )
 }
-fn wire__crate__api__refuse_friend_application_impl(
+fn wire__crate__api__friend__refuse_friend_application_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3301,9 +3304,11 @@ fn wire__crate__api__refuse_friend_application_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::refuse_friend_application(api_from_user_id, api_handle_msg)
-                                .await?;
+                        let output_ok = crate::api::friend::refuse_friend_application(
+                            api_from_user_id,
+                            api_handle_msg,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3312,7 +3317,7 @@ fn wire__crate__api__refuse_friend_application_impl(
         },
     )
 }
-fn wire__crate__api__refuse_group_application_impl(
+fn wire__crate__api__group__refuse_group_application_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3341,7 +3346,7 @@ fn wire__crate__api__refuse_group_application_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::refuse_group_application(
+                        let output_ok = crate::api::group::refuse_group_application(
                             api_group_id,
                             api_from_user_id,
                             api_handle_msg,
@@ -3355,7 +3360,7 @@ fn wire__crate__api__refuse_group_application_impl(
         },
     )
 }
-fn wire__crate__api__remove_black_impl(
+fn wire__crate__api__friend__remove_black_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3382,7 +3387,7 @@ fn wire__crate__api__remove_black_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::remove_black(api_black_user_id).await?;
+                        let output_ok = crate::api::friend::remove_black(api_black_user_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3391,7 +3396,7 @@ fn wire__crate__api__remove_black_impl(
         },
     )
 }
-fn wire__crate__api__reset_conversation_group_at_type_impl(
+fn wire__crate__api__conversation__reset_conversation_group_at_type_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3418,9 +3423,10 @@ fn wire__crate__api__reset_conversation_group_at_type_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::reset_conversation_group_at_type(api_conversation_id)
-                                .await?;
+                        let output_ok = crate::api::conversation::reset_conversation_group_at_type(
+                            api_conversation_id,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3429,7 +3435,7 @@ fn wire__crate__api__reset_conversation_group_at_type_impl(
         },
     )
 }
-fn wire__crate__api__revoke_message_impl(
+fn wire__crate__api__message__revoke_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3458,7 +3464,8 @@ fn wire__crate__api__revoke_message_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::revoke_message(api_conversation_id, api_seq).await?;
+                            crate::api::message::revoke_message(api_conversation_id, api_seq)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3467,7 +3474,7 @@ fn wire__crate__api__revoke_message_impl(
         },
     )
 }
-fn wire__crate__api__search_conversations_impl(
+fn wire__crate__api__conversation__search_conversations_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3494,7 +3501,8 @@ fn wire__crate__api__search_conversations_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_conversations(api_keyword).await?;
+                        let output_ok =
+                            crate::api::conversation::search_conversations(api_keyword).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3503,7 +3511,7 @@ fn wire__crate__api__search_conversations_impl(
         },
     )
 }
-fn wire__crate__api__search_friends_impl(
+fn wire__crate__api__friend__search_friends_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3530,7 +3538,7 @@ fn wire__crate__api__search_friends_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_friends(api_keyword).await?;
+                        let output_ok = crate::api::friend::search_friends(api_keyword).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3539,7 +3547,7 @@ fn wire__crate__api__search_friends_impl(
         },
     )
 }
-fn wire__crate__api__search_group_members_impl(
+fn wire__crate__api__group__search_group_members_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3569,7 +3577,7 @@ fn wire__crate__api__search_group_members_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_group_members(
+                        let output_ok = crate::api::group::search_group_members(
                             api_group_id,
                             api_keyword,
                             api_offset,
@@ -3584,7 +3592,7 @@ fn wire__crate__api__search_group_members_impl(
         },
     )
 }
-fn wire__crate__api__search_groups_impl(
+fn wire__crate__api__group__search_groups_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3611,7 +3619,7 @@ fn wire__crate__api__search_groups_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_groups(api_keyword).await?;
+                        let output_ok = crate::api::group::search_groups(api_keyword).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3620,7 +3628,7 @@ fn wire__crate__api__search_groups_impl(
         },
     )
 }
-fn wire__crate__api__search_local_messages_impl(
+fn wire__crate__api__message__search_local_messages_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3649,7 +3657,7 @@ fn wire__crate__api__search_local_messages_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_local_messages(
+                        let output_ok = crate::api::message::search_local_messages(
                             api_conversation_id,
                             api_keyword,
                             api_limit,
@@ -3663,7 +3671,7 @@ fn wire__crate__api__search_local_messages_impl(
         },
     )
 }
-fn wire__crate__api__search_local_messages_advanced_impl(
+fn wire__crate__api__message__search_local_messages_advanced_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3696,7 +3704,7 @@ fn wire__crate__api__search_local_messages_advanced_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::search_local_messages_advanced(
+                        let output_ok = crate::api::message::search_local_messages_advanced(
                             api_conversation_id,
                             api_keywords,
                             api_content_types,
@@ -3714,7 +3722,7 @@ fn wire__crate__api__search_local_messages_advanced_impl(
         },
     )
 }
-fn wire__crate__api__send_advanced_text_impl(
+fn wire__crate__api__message__send_advanced_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3743,7 +3751,7 @@ fn wire__crate__api__send_advanced_text_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_advanced_text(
+                        let output_ok = crate::api::message::send_advanced_text(
                             api_conversation_type,
                             api_target_id,
                             api_text,
@@ -3757,7 +3765,7 @@ fn wire__crate__api__send_advanced_text_impl(
         },
     )
 }
-fn wire__crate__api__send_at_text_impl(
+fn wire__crate__api__message__send_at_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3786,9 +3794,12 @@ fn wire__crate__api__send_at_text_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::send_at_text(api_group_id, api_text, api_at_user_ids)
-                                .await?;
+                        let output_ok = crate::api::message::send_at_text(
+                            api_group_id,
+                            api_text,
+                            api_at_user_ids,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3797,7 +3808,7 @@ fn wire__crate__api__send_at_text_impl(
         },
     )
 }
-fn wire__crate__api__send_card_impl(
+fn wire__crate__api__message__send_card_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3829,7 +3840,7 @@ fn wire__crate__api__send_card_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_card(
+                        let output_ok = crate::api::message::send_card(
                             api_conversation_type,
                             api_target_id,
                             api_user_id,
@@ -3846,7 +3857,7 @@ fn wire__crate__api__send_card_impl(
         },
     )
 }
-fn wire__crate__api__send_custom_impl(
+fn wire__crate__api__message__send_custom_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3877,7 +3888,7 @@ fn wire__crate__api__send_custom_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_custom(
+                        let output_ok = crate::api::message::send_custom(
                             api_conversation_type,
                             api_target_id,
                             api_data,
@@ -3893,7 +3904,7 @@ fn wire__crate__api__send_custom_impl(
         },
     )
 }
-fn wire__crate__api__send_file_impl(
+fn wire__crate__api__message__send_file_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3923,7 +3934,7 @@ fn wire__crate__api__send_file_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_file(
+                        let output_ok = crate::api::message::send_file(
                             api_conversation_type,
                             api_target_id,
                             api_file_path,
@@ -3938,7 +3949,7 @@ fn wire__crate__api__send_file_impl(
         },
     )
 }
-fn wire__crate__api__send_group_text_impl(
+fn wire__crate__api__message__send_group_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -3966,7 +3977,8 @@ fn wire__crate__api__send_group_text_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_group_text(api_group_id, api_text).await?;
+                        let output_ok =
+                            crate::api::message::send_group_text(api_group_id, api_text).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -3975,7 +3987,7 @@ fn wire__crate__api__send_group_text_impl(
         },
     )
 }
-fn wire__crate__api__send_location_impl(
+fn wire__crate__api__message__send_location_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4006,7 +4018,7 @@ fn wire__crate__api__send_location_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_location(
+                        let output_ok = crate::api::message::send_location(
                             api_conversation_type,
                             api_target_id,
                             api_description,
@@ -4022,7 +4034,7 @@ fn wire__crate__api__send_location_impl(
         },
     )
 }
-fn wire__crate__api__send_markdown_impl(
+fn wire__crate__api__message__send_markdown_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4051,7 +4063,7 @@ fn wire__crate__api__send_markdown_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_markdown(
+                        let output_ok = crate::api::message::send_markdown(
                             api_conversation_type,
                             api_target_id,
                             api_content,
@@ -4065,7 +4077,7 @@ fn wire__crate__api__send_markdown_impl(
         },
     )
 }
-fn wire__crate__api__send_merge_impl(
+fn wire__crate__api__message__send_merge_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4096,7 +4108,7 @@ fn wire__crate__api__send_merge_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_merge(
+                        let output_ok = crate::api::message::send_merge(
                             api_conversation_type,
                             api_target_id,
                             api_conversation_id,
@@ -4112,7 +4124,7 @@ fn wire__crate__api__send_merge_impl(
         },
     )
 }
-fn wire__crate__api__send_message_impl(
+fn wire__crate__api__message__send_message_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4134,17 +4146,17 @@ fn wire__crate__api__send_message_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_draft = <crate::api::FfiDraftMessage>::sse_decode(&mut deserializer);
+            let api_draft = <crate::api::types::FfiDraftMessage>::sse_decode(&mut deserializer);
             let api_recv_id = <String>::sse_decode(&mut deserializer);
             let api_group_id = <String>::sse_decode(&mut deserializer);
             let api_offline_push =
-                <Option<crate::api::FfiOfflinePushInfo>>::sse_decode(&mut deserializer);
+                <Option<crate::api::types::FfiOfflinePushInfo>>::sse_decode(&mut deserializer);
             let api_is_online_only = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_message(
+                        let output_ok = crate::api::message::send_message(
                             api_draft,
                             api_recv_id,
                             api_group_id,
@@ -4160,7 +4172,7 @@ fn wire__crate__api__send_message_impl(
         },
     )
 }
-fn wire__crate__api__send_picture_impl(
+fn wire__crate__api__message__send_picture_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4189,7 +4201,7 @@ fn wire__crate__api__send_picture_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_picture(
+                        let output_ok = crate::api::message::send_picture(
                             api_conversation_type,
                             api_target_id,
                             api_file_path,
@@ -4203,7 +4215,7 @@ fn wire__crate__api__send_picture_impl(
         },
     )
 }
-fn wire__crate__api__send_quote_impl(
+fn wire__crate__api__message__send_quote_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4234,7 +4246,7 @@ fn wire__crate__api__send_quote_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_quote(
+                        let output_ok = crate::api::message::send_quote(
                             api_conversation_type,
                             api_target_id,
                             api_conversation_id,
@@ -4250,7 +4262,7 @@ fn wire__crate__api__send_quote_impl(
         },
     )
 }
-fn wire__crate__api__send_sound_impl(
+fn wire__crate__api__message__send_sound_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4280,7 +4292,7 @@ fn wire__crate__api__send_sound_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_sound(
+                        let output_ok = crate::api::message::send_sound(
                             api_conversation_type,
                             api_target_id,
                             api_file_path,
@@ -4295,7 +4307,7 @@ fn wire__crate__api__send_sound_impl(
         },
     )
 }
-fn wire__crate__api__send_text_impl(
+fn wire__crate__api__message__send_text_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4323,7 +4335,8 @@ fn wire__crate__api__send_text_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_text(api_recv_id, api_text).await?;
+                        let output_ok =
+                            crate::api::message::send_text(api_recv_id, api_text).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4332,7 +4345,7 @@ fn wire__crate__api__send_text_impl(
         },
     )
 }
-fn wire__crate__api__send_typing_impl(
+fn wire__crate__api__message__send_typing_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4360,7 +4373,8 @@ fn wire__crate__api__send_typing_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_typing(api_recv_id, api_msg_tips).await?;
+                        let output_ok =
+                            crate::api::message::send_typing(api_recv_id, api_msg_tips).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4369,7 +4383,7 @@ fn wire__crate__api__send_typing_impl(
         },
     )
 }
-fn wire__crate__api__send_video_impl(
+fn wire__crate__api__message__send_video_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4400,7 +4414,7 @@ fn wire__crate__api__send_video_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::send_video(
+                        let output_ok = crate::api::message::send_video(
                             api_conversation_type,
                             api_target_id,
                             api_video_path,
@@ -4453,7 +4467,7 @@ fn wire__crate__api__set_app_background_status_impl(
         },
     )
 }
-fn wire__crate__api__set_conversation_draft_impl(
+fn wire__crate__api__conversation__set_conversation_draft_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4481,9 +4495,11 @@ fn wire__crate__api__set_conversation_draft_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::set_conversation_draft(api_conversation_id, api_draft_text)
-                                .await?;
+                        let output_ok = crate::api::conversation::set_conversation_draft(
+                            api_conversation_id,
+                            api_draft_text,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4492,7 +4508,7 @@ fn wire__crate__api__set_conversation_draft_impl(
         },
     )
 }
-fn wire__crate__api__set_conversation_pinned_impl(
+fn wire__crate__api__conversation__set_conversation_pinned_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4521,7 +4537,7 @@ fn wire__crate__api__set_conversation_pinned_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_conversation_pinned(
+                        let output_ok = crate::api::conversation::set_conversation_pinned(
                             api_conversation_id,
                             api_conversation_type,
                             api_is_pinned,
@@ -4535,7 +4551,7 @@ fn wire__crate__api__set_conversation_pinned_impl(
         },
     )
 }
-fn wire__crate__api__set_conversation_private_chat_impl(
+fn wire__crate__api__conversation__set_conversation_private_chat_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4565,7 +4581,7 @@ fn wire__crate__api__set_conversation_private_chat_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_conversation_private_chat(
+                        let output_ok = crate::api::conversation::set_conversation_private_chat(
                             api_conversation_id,
                             api_conversation_type,
                             api_is_private,
@@ -4580,7 +4596,7 @@ fn wire__crate__api__set_conversation_private_chat_impl(
         },
     )
 }
-fn wire__crate__api__set_conversation_recv_msg_opt_impl(
+fn wire__crate__api__conversation__set_conversation_recv_msg_opt_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4609,7 +4625,7 @@ fn wire__crate__api__set_conversation_recv_msg_opt_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_conversation_recv_msg_opt(
+                        let output_ok = crate::api::conversation::set_conversation_recv_msg_opt(
                             api_conversation_id,
                             api_conversation_type,
                             api_recv_msg_opt,
@@ -4623,7 +4639,7 @@ fn wire__crate__api__set_conversation_recv_msg_opt_impl(
         },
     )
 }
-fn wire__crate__api__set_friend_remark_impl(
+fn wire__crate__api__friend__set_friend_remark_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4652,7 +4668,8 @@ fn wire__crate__api__set_friend_remark_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::set_friend_remark(api_friend_user_id, api_remark).await?;
+                            crate::api::friend::set_friend_remark(api_friend_user_id, api_remark)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4661,7 +4678,7 @@ fn wire__crate__api__set_friend_remark_impl(
         },
     )
 }
-fn wire__crate__api__set_friends_pin_impl(
+fn wire__crate__api__friend__set_friends_pin_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4690,7 +4707,8 @@ fn wire__crate__api__set_friends_pin_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::set_friends_pin(api_friend_user_ids, api_is_pinned).await?;
+                            crate::api::friend::set_friends_pin(api_friend_user_ids, api_is_pinned)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4699,7 +4717,7 @@ fn wire__crate__api__set_friends_pin_impl(
         },
     )
 }
-fn wire__crate__api__set_global_recv_msg_opt_impl(
+fn wire__crate__api__user__set_global_recv_msg_opt_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4726,7 +4744,7 @@ fn wire__crate__api__set_global_recv_msg_opt_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_global_recv_msg_opt(api_opt).await?;
+                        let output_ok = crate::api::user::set_global_recv_msg_opt(api_opt).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4735,7 +4753,7 @@ fn wire__crate__api__set_global_recv_msg_opt_impl(
         },
     )
 }
-fn wire__crate__api__set_group_apply_member_friend_impl(
+fn wire__crate__api__group__set_group_apply_member_friend_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4763,9 +4781,11 @@ fn wire__crate__api__set_group_apply_member_friend_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::set_group_apply_member_friend(api_group_id, api_rule)
-                                .await?;
+                        let output_ok = crate::api::group::set_group_apply_member_friend(
+                            api_group_id,
+                            api_rule,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4774,7 +4794,7 @@ fn wire__crate__api__set_group_apply_member_friend_impl(
         },
     )
 }
-fn wire__crate__api__set_group_info_impl(
+fn wire__crate__api__group__set_group_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4805,7 +4825,7 @@ fn wire__crate__api__set_group_info_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_group_info(
+                        let output_ok = crate::api::group::set_group_info(
                             api_group_id,
                             api_group_name,
                             api_face_url,
@@ -4821,7 +4841,7 @@ fn wire__crate__api__set_group_info_impl(
         },
     )
 }
-fn wire__crate__api__set_group_look_member_info_impl(
+fn wire__crate__api__group__set_group_look_member_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4850,7 +4870,8 @@ fn wire__crate__api__set_group_look_member_info_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::set_group_look_member_info(api_group_id, api_rule).await?;
+                            crate::api::group::set_group_look_member_info(api_group_id, api_rule)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4859,7 +4880,7 @@ fn wire__crate__api__set_group_look_member_info_impl(
         },
     )
 }
-fn wire__crate__api__set_group_member_nickname_impl(
+fn wire__crate__api__group__set_group_member_nickname_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4888,7 +4909,7 @@ fn wire__crate__api__set_group_member_nickname_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_group_member_nickname(
+                        let output_ok = crate::api::group::set_group_member_nickname(
                             api_group_id,
                             api_user_id,
                             api_nickname,
@@ -4902,7 +4923,7 @@ fn wire__crate__api__set_group_member_nickname_impl(
         },
     )
 }
-fn wire__crate__api__set_group_member_role_impl(
+fn wire__crate__api__group__set_group_member_role_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4931,7 +4952,7 @@ fn wire__crate__api__set_group_member_role_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_group_member_role(
+                        let output_ok = crate::api::group::set_group_member_role(
                             api_group_id,
                             api_user_id,
                             api_role_level,
@@ -4945,7 +4966,7 @@ fn wire__crate__api__set_group_member_role_impl(
         },
     )
 }
-fn wire__crate__api__set_group_verification_impl(
+fn wire__crate__api__group__set_group_verification_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -4973,9 +4994,11 @@ fn wire__crate__api__set_group_verification_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::set_group_verification(api_group_id, api_need_verification)
-                                .await?;
+                        let output_ok = crate::api::group::set_group_verification(
+                            api_group_id,
+                            api_need_verification,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -4984,7 +5007,7 @@ fn wire__crate__api__set_group_verification_impl(
         },
     )
 }
-fn wire__crate__api__set_message_local_ex_impl(
+fn wire__crate__api__message__set_message_local_ex_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5013,7 +5036,7 @@ fn wire__crate__api__set_message_local_ex_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_message_local_ex(
+                        let output_ok = crate::api::message::set_message_local_ex(
                             api_conversation_id,
                             api_seq,
                             api_local_ex,
@@ -5027,7 +5050,7 @@ fn wire__crate__api__set_message_local_ex_impl(
         },
     )
 }
-fn wire__crate__api__set_self_info_impl(
+fn wire__crate__api__user__set_self_info_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5057,7 +5080,7 @@ fn wire__crate__api__set_self_info_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::set_self_info(
+                        let output_ok = crate::api::user::set_self_info(
                             api_nickname,
                             api_face_url,
                             api_ex,
@@ -5072,7 +5095,7 @@ fn wire__crate__api__set_self_info_impl(
         },
     )
 }
-fn wire__crate__api__subscribe_users_status_impl(
+fn wire__crate__api__user__subscribe_users_status_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5099,7 +5122,8 @@ fn wire__crate__api__subscribe_users_status_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::subscribe_users_status(api_user_ids).await?;
+                        let output_ok =
+                            crate::api::user::subscribe_users_status(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5108,7 +5132,7 @@ fn wire__crate__api__subscribe_users_status_impl(
         },
     )
 }
-fn wire__crate__api__sync_and_list_impl(
+fn wire__crate__api__message__sync_and_list_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5137,7 +5161,8 @@ fn wire__crate__api__sync_and_list_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok =
-                            crate::api::sync_and_list(api_conversation_id, api_limit).await?;
+                            crate::api::message::sync_and_list(api_conversation_id, api_limit)
+                                .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5181,7 +5206,7 @@ fn wire__crate__api__sync_caches_impl(
         },
     )
 }
-fn wire__crate__api__sync_conversations_impl(
+fn wire__crate__api__conversation__sync_conversations_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5207,7 +5232,7 @@ fn wire__crate__api__sync_conversations_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::sync_conversations().await?;
+                        let output_ok = crate::api::conversation::sync_conversations().await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5216,7 +5241,7 @@ fn wire__crate__api__sync_conversations_impl(
         },
     )
 }
-fn wire__crate__api__sync_group_members_impl(
+fn wire__crate__api__group__sync_group_members_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5243,7 +5268,7 @@ fn wire__crate__api__sync_group_members_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::sync_group_members(api_group_id).await?;
+                        let output_ok = crate::api::group::sync_group_members(api_group_id).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5252,7 +5277,7 @@ fn wire__crate__api__sync_group_members_impl(
         },
     )
 }
-fn wire__crate__api__transfer_group_owner_impl(
+fn wire__crate__api__group__transfer_group_owner_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5280,9 +5305,11 @@ fn wire__crate__api__transfer_group_owner_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok =
-                            crate::api::transfer_group_owner(api_group_id, api_new_owner_user_id)
-                                .await?;
+                        let output_ok = crate::api::group::transfer_group_owner(
+                            api_group_id,
+                            api_new_owner_user_id,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5326,7 +5353,7 @@ fn wire__crate__api__un_init_sdk_impl(
         },
     )
 }
-fn wire__crate__api__unsubscribe_users_status_impl(
+fn wire__crate__api__user__unsubscribe_users_status_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5353,7 +5380,8 @@ fn wire__crate__api__unsubscribe_users_status_impl(
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
-                        let output_ok = crate::api::unsubscribe_users_status(api_user_ids).await?;
+                        let output_ok =
+                            crate::api::user::unsubscribe_users_status(api_user_ids).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -5494,7 +5522,9 @@ impl SseDecode for std::collections::HashMap<String, String> {
     }
 }
 
-impl SseDecode for StreamSink<crate::api::FfiEvent, flutter_rust_bridge::for_generated::SseCodec> {
+impl SseDecode
+    for StreamSink<crate::api::types::FfiEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut inner = <String>::sse_decode(deserializer);
@@ -5524,13 +5554,13 @@ impl SseDecode for f64 {
     }
 }
 
-impl SseDecode for crate::api::FfiAdvancedHistoryResult {
+impl SseDecode for crate::api::types::FfiAdvancedHistoryResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_messageList = <Vec<crate::api::FfiMessage>>::sse_decode(deserializer);
+        let mut var_messageList = <Vec<crate::api::types::FfiMessage>>::sse_decode(deserializer);
         let mut var_lastMinSeq = <i64>::sse_decode(deserializer);
         let mut var_isEnd = <bool>::sse_decode(deserializer);
-        return crate::api::FfiAdvancedHistoryResult {
+        return crate::api::types::FfiAdvancedHistoryResult {
             message_list: var_messageList,
             last_min_seq: var_lastMinSeq,
             is_end: var_isEnd,
@@ -5538,14 +5568,14 @@ impl SseDecode for crate::api::FfiAdvancedHistoryResult {
     }
 }
 
-impl SseDecode for crate::api::FfiBlackInfo {
+impl SseDecode for crate::api::types::FfiBlackInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_userId = <String>::sse_decode(deserializer);
         let mut var_nickname = <String>::sse_decode(deserializer);
         let mut var_faceUrl = <String>::sse_decode(deserializer);
         let mut var_createTime = <i64>::sse_decode(deserializer);
-        return crate::api::FfiBlackInfo {
+        return crate::api::types::FfiBlackInfo {
             user_id: var_userId,
             nickname: var_nickname,
             face_url: var_faceUrl,
@@ -5554,19 +5584,19 @@ impl SseDecode for crate::api::FfiBlackInfo {
     }
 }
 
-impl SseDecode for crate::api::FfiConvRecvOpt {
+impl SseDecode for crate::api::types::FfiConvRecvOpt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_conversationId = <String>::sse_decode(deserializer);
         let mut var_recvMsgOpt = <i32>::sse_decode(deserializer);
-        return crate::api::FfiConvRecvOpt {
+        return crate::api::types::FfiConvRecvOpt {
             conversation_id: var_conversationId,
             recv_msg_opt: var_recvMsgOpt,
         };
     }
 }
 
-impl SseDecode for crate::api::FfiConversation {
+impl SseDecode for crate::api::types::FfiConversation {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_conversationId = <String>::sse_decode(deserializer);
@@ -5585,7 +5615,7 @@ impl SseDecode for crate::api::FfiConversation {
         let mut var_isPrivateChat = <bool>::sse_decode(deserializer);
         let mut var_burnDuration = <i32>::sse_decode(deserializer);
         let mut var_groupAtType = <i32>::sse_decode(deserializer);
-        return crate::api::FfiConversation {
+        return crate::api::types::FfiConversation {
             conversation_id: var_conversationId,
             conversation_type: var_conversationType,
             peer_id: var_peerId,
@@ -5606,14 +5636,14 @@ impl SseDecode for crate::api::FfiConversation {
     }
 }
 
-impl SseDecode for crate::api::FfiDraftMessage {
+impl SseDecode for crate::api::types::FfiDraftMessage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_clientMsgId = <String>::sse_decode(deserializer);
         let mut var_contentType = <i32>::sse_decode(deserializer);
         let mut var_content = <String>::sse_decode(deserializer);
         let mut var_sendTime = <i64>::sse_decode(deserializer);
-        return crate::api::FfiDraftMessage {
+        return crate::api::types::FfiDraftMessage {
             client_msg_id: var_clientMsgId,
             content_type: var_contentType,
             content: var_content,
@@ -5622,32 +5652,32 @@ impl SseDecode for crate::api::FfiDraftMessage {
     }
 }
 
-impl SseDecode for crate::api::FfiEvent {
+impl SseDecode for crate::api::types::FfiEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut tag_ = <i32>::sse_decode(deserializer);
         match tag_ {
             0 => {
-                return crate::api::FfiEvent::Connected;
+                return crate::api::types::FfiEvent::Connected;
             }
             1 => {
                 let mut var_reason = <String>::sse_decode(deserializer);
-                return crate::api::FfiEvent::Disconnected { reason: var_reason };
+                return crate::api::types::FfiEvent::Disconnected { reason: var_reason };
             }
             2 => {
-                return crate::api::FfiEvent::KickedOffline;
+                return crate::api::types::FfiEvent::KickedOffline;
             }
             3 => {
-                return crate::api::FfiEvent::UserTokenExpired;
+                return crate::api::types::FfiEvent::UserTokenExpired;
             }
             4 => {
-                let mut var_msg = <crate::api::FfiMessage>::sse_decode(deserializer);
-                return crate::api::FfiEvent::NewMessage { msg: var_msg };
+                let mut var_msg = <crate::api::types::FfiMessage>::sse_decode(deserializer);
+                return crate::api::types::FfiEvent::NewMessage { msg: var_msg };
             }
             5 => {
                 let mut var_conversationId = <String>::sse_decode(deserializer);
                 let mut var_seq = <i64>::sse_decode(deserializer);
-                return crate::api::FfiEvent::MsgRevoked {
+                return crate::api::types::FfiEvent::MsgRevoked {
                     conversation_id: var_conversationId,
                     seq: var_seq,
                 };
@@ -5655,7 +5685,7 @@ impl SseDecode for crate::api::FfiEvent {
             6 => {
                 let mut var_contentType = <i32>::sse_decode(deserializer);
                 let mut var_detail = <String>::sse_decode(deserializer);
-                return crate::api::FfiEvent::FriendChanged {
+                return crate::api::types::FfiEvent::FriendChanged {
                     content_type: var_contentType,
                     detail: var_detail,
                 };
@@ -5663,7 +5693,7 @@ impl SseDecode for crate::api::FfiEvent {
             7 => {
                 let mut var_contentType = <i32>::sse_decode(deserializer);
                 let mut var_detail = <String>::sse_decode(deserializer);
-                return crate::api::FfiEvent::GroupChanged {
+                return crate::api::types::FfiEvent::GroupChanged {
                     content_type: var_contentType,
                     detail: var_detail,
                 };
@@ -5671,7 +5701,7 @@ impl SseDecode for crate::api::FfiEvent {
             8 => {
                 let mut var_contentType = <i32>::sse_decode(deserializer);
                 let mut var_detail = <String>::sse_decode(deserializer);
-                return crate::api::FfiEvent::Notification {
+                return crate::api::types::FfiEvent::Notification {
                     content_type: var_contentType,
                     detail: var_detail,
                 };
@@ -5679,7 +5709,7 @@ impl SseDecode for crate::api::FfiEvent {
             9 => {
                 let mut var_userId = <String>::sse_decode(deserializer);
                 let mut var_platformIds = <Vec<i32>>::sse_decode(deserializer);
-                return crate::api::FfiEvent::UserOnlineStatusChanged {
+                return crate::api::types::FfiEvent::UserOnlineStatusChanged {
                     user_id: var_userId,
                     platform_ids: var_platformIds,
                 };
@@ -5690,7 +5720,7 @@ impl SseDecode for crate::api::FfiEvent {
                 let mut var_startIndex = <i64>::sse_decode(deserializer);
                 let mut var_packets = <Vec<String>>::sse_decode(deserializer);
                 let mut var_end = <bool>::sse_decode(deserializer);
-                return crate::api::FfiEvent::StreamMsg {
+                return crate::api::types::FfiEvent::StreamMsg {
                     conversation_id: var_conversationId,
                     client_msg_id: var_clientMsgId,
                     start_index: var_startIndex,
@@ -5705,14 +5735,14 @@ impl SseDecode for crate::api::FfiEvent {
     }
 }
 
-impl SseDecode for crate::api::FfiFriend {
+impl SseDecode for crate::api::types::FfiFriend {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_userId = <String>::sse_decode(deserializer);
         let mut var_nickname = <String>::sse_decode(deserializer);
         let mut var_faceUrl = <String>::sse_decode(deserializer);
         let mut var_remark = <String>::sse_decode(deserializer);
-        return crate::api::FfiFriend {
+        return crate::api::types::FfiFriend {
             user_id: var_userId,
             nickname: var_nickname,
             face_url: var_faceUrl,
@@ -5721,7 +5751,7 @@ impl SseDecode for crate::api::FfiFriend {
     }
 }
 
-impl SseDecode for crate::api::FfiFriendApplication {
+impl SseDecode for crate::api::types::FfiFriendApplication {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_fromUserId = <String>::sse_decode(deserializer);
@@ -5735,7 +5765,7 @@ impl SseDecode for crate::api::FfiFriendApplication {
         let mut var_createTime = <i64>::sse_decode(deserializer);
         let mut var_handleMsg = <String>::sse_decode(deserializer);
         let mut var_handleTime = <i64>::sse_decode(deserializer);
-        return crate::api::FfiFriendApplication {
+        return crate::api::types::FfiFriendApplication {
             from_user_id: var_fromUserId,
             from_nickname: var_fromNickname,
             from_face_url: var_fromFaceUrl,
@@ -5751,7 +5781,7 @@ impl SseDecode for crate::api::FfiFriendApplication {
     }
 }
 
-impl SseDecode for crate::api::FfiGroup {
+impl SseDecode for crate::api::types::FfiGroup {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_groupId = <String>::sse_decode(deserializer);
@@ -5761,7 +5791,7 @@ impl SseDecode for crate::api::FfiGroup {
         let mut var_ownerUserId = <String>::sse_decode(deserializer);
         let mut var_notification = <String>::sse_decode(deserializer);
         let mut var_status = <i32>::sse_decode(deserializer);
-        return crate::api::FfiGroup {
+        return crate::api::types::FfiGroup {
             group_id: var_groupId,
             group_name: var_groupName,
             face_url: var_faceUrl,
@@ -5773,7 +5803,7 @@ impl SseDecode for crate::api::FfiGroup {
     }
 }
 
-impl SseDecode for crate::api::FfiGroupApplication {
+impl SseDecode for crate::api::types::FfiGroupApplication {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_groupId = <String>::sse_decode(deserializer);
@@ -5787,7 +5817,7 @@ impl SseDecode for crate::api::FfiGroupApplication {
         let mut var_handleMsg = <String>::sse_decode(deserializer);
         let mut var_reqTime = <i64>::sse_decode(deserializer);
         let mut var_handleTime = <i64>::sse_decode(deserializer);
-        return crate::api::FfiGroupApplication {
+        return crate::api::types::FfiGroupApplication {
             group_id: var_groupId,
             group_name: var_groupName,
             group_face_url: var_groupFaceUrl,
@@ -5803,7 +5833,7 @@ impl SseDecode for crate::api::FfiGroupApplication {
     }
 }
 
-impl SseDecode for crate::api::FfiGroupMember {
+impl SseDecode for crate::api::types::FfiGroupMember {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_groupId = <String>::sse_decode(deserializer);
@@ -5815,7 +5845,7 @@ impl SseDecode for crate::api::FfiGroupMember {
         let mut var_muteEndTime = <i64>::sse_decode(deserializer);
         let mut var_joinSource = <i32>::sse_decode(deserializer);
         let mut var_inviterUserId = <String>::sse_decode(deserializer);
-        return crate::api::FfiGroupMember {
+        return crate::api::types::FfiGroupMember {
             group_id: var_groupId,
             user_id: var_userId,
             role_level: var_roleLevel,
@@ -5829,7 +5859,7 @@ impl SseDecode for crate::api::FfiGroupMember {
     }
 }
 
-impl SseDecode for crate::api::FfiMessage {
+impl SseDecode for crate::api::types::FfiMessage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_conversationId = <String>::sse_decode(deserializer);
@@ -5842,7 +5872,7 @@ impl SseDecode for crate::api::FfiMessage {
         let mut var_sendTime = <i64>::sse_decode(deserializer);
         let mut var_status = <i32>::sse_decode(deserializer);
         let mut var_localEx = <String>::sse_decode(deserializer);
-        return crate::api::FfiMessage {
+        return crate::api::types::FfiMessage {
             conversation_id: var_conversationId,
             seq: var_seq,
             server_msg_id: var_serverMsgId,
@@ -5857,7 +5887,7 @@ impl SseDecode for crate::api::FfiMessage {
     }
 }
 
-impl SseDecode for crate::api::FfiOfflinePushInfo {
+impl SseDecode for crate::api::types::FfiOfflinePushInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_title = <String>::sse_decode(deserializer);
@@ -5866,7 +5896,7 @@ impl SseDecode for crate::api::FfiOfflinePushInfo {
         let mut var_iosPushSound = <String>::sse_decode(deserializer);
         let mut var_iosBadgeCount = <bool>::sse_decode(deserializer);
         let mut var_signalInfo = <String>::sse_decode(deserializer);
-        return crate::api::FfiOfflinePushInfo {
+        return crate::api::types::FfiOfflinePushInfo {
             title: var_title,
             desc: var_desc,
             ex: var_ex,
@@ -5877,7 +5907,7 @@ impl SseDecode for crate::api::FfiOfflinePushInfo {
     }
 }
 
-impl SseDecode for crate::api::FfiUserProfile {
+impl SseDecode for crate::api::types::FfiUserProfile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_userId = <String>::sse_decode(deserializer);
@@ -5885,7 +5915,7 @@ impl SseDecode for crate::api::FfiUserProfile {
         let mut var_faceUrl = <String>::sse_decode(deserializer);
         let mut var_ex = <String>::sse_decode(deserializer);
         let mut var_globalRecvMsgOpt = <i32>::sse_decode(deserializer);
-        return crate::api::FfiUserProfile {
+        return crate::api::types::FfiUserProfile {
             user_id: var_userId,
             nickname: var_nickname,
             face_url: var_faceUrl,
@@ -5895,13 +5925,13 @@ impl SseDecode for crate::api::FfiUserProfile {
     }
 }
 
-impl SseDecode for crate::api::FfiUserStatus {
+impl SseDecode for crate::api::types::FfiUserStatus {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_userId = <String>::sse_decode(deserializer);
         let mut var_status = <i32>::sse_decode(deserializer);
         let mut var_platformIds = <Vec<i32>>::sse_decode(deserializer);
-        return crate::api::FfiUserStatus {
+        return crate::api::types::FfiUserStatus {
             user_id: var_userId,
             status: var_status,
             platform_ids: var_platformIds,
@@ -5935,133 +5965,145 @@ impl SseDecode for Vec<String> {
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiBlackInfo> {
+impl SseDecode for Vec<crate::api::types::FfiBlackInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiBlackInfo>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiBlackInfo>::sse_decode(deserializer));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiConvRecvOpt> {
+impl SseDecode for Vec<crate::api::types::FfiConvRecvOpt> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiConvRecvOpt>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiConvRecvOpt>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiConversation> {
+impl SseDecode for Vec<crate::api::types::FfiConversation> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiConversation>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiConversation>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiFriend> {
+impl SseDecode for Vec<crate::api::types::FfiFriend> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiFriend>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiFriend>::sse_decode(deserializer));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiFriendApplication> {
+impl SseDecode for Vec<crate::api::types::FfiFriendApplication> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiFriendApplication>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiFriendApplication>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiGroup> {
+impl SseDecode for Vec<crate::api::types::FfiGroup> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiGroup>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiGroup>::sse_decode(deserializer));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiGroupApplication> {
+impl SseDecode for Vec<crate::api::types::FfiGroupApplication> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiGroupApplication>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiGroupApplication>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiGroupMember> {
+impl SseDecode for Vec<crate::api::types::FfiGroupMember> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiGroupMember>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiGroupMember>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiMessage> {
+impl SseDecode for Vec<crate::api::types::FfiMessage> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiMessage>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiMessage>::sse_decode(deserializer));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiUserProfile> {
+impl SseDecode for Vec<crate::api::types::FfiUserProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiUserProfile>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiUserProfile>::sse_decode(
+                deserializer,
+            ));
         }
         return ans_;
     }
 }
 
-impl SseDecode for Vec<crate::api::FfiUserStatus> {
+impl SseDecode for Vec<crate::api::types::FfiUserStatus> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
-            ans_.push(<crate::api::FfiUserStatus>::sse_decode(deserializer));
+            ans_.push(<crate::api::types::FfiUserStatus>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -6126,11 +6168,13 @@ impl SseDecode for Option<String> {
     }
 }
 
-impl SseDecode for Option<crate::api::FfiOfflinePushInfo> {
+impl SseDecode for Option<crate::api::types::FfiOfflinePushInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
-            return Some(<crate::api::FfiOfflinePushInfo>::sse_decode(deserializer));
+            return Some(<crate::api::types::FfiOfflinePushInfo>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -6185,94 +6229,189 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        1 => wire__crate__api__accept_friend_application_impl(port, ptr, rust_vec_len, data_len),
-        2 => wire__crate__api__accept_group_application_impl(port, ptr, rust_vec_len, data_len),
-        3 => wire__crate__api__add_black_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__add_friend_impl(port, ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__check_friend_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__clear_conversation_messages_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__create_card_message_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__create_custom_message_impl(port, ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__create_face_message_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__create_file_message_by_url_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__create_forward_message_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__create_group_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__create_image_message_by_url_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__create_location_message_impl(port, ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__create_quote_message_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__create_sound_message_by_url_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__create_text_message_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__create_video_message_by_url_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__delete_all_conversation_from_local_impl(
+        1 => wire__crate__api__friend__accept_friend_application_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__delete_conversation_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__delete_friend_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__delete_message_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__dismiss_group_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__find_message_list_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__get_advanced_history_message_list_impl(
+        2 => wire__crate__api__group__accept_group_application_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        26 => wire__crate__api__get_advanced_history_message_list_reverse_impl(
+        3 => wire__crate__api__friend__add_black_impl(port, ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__friend__add_friend_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__friend__check_friend_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__message__clear_conversation_messages_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__get_black_list_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__get_conversation_id_by_session_type_impl(
+        7 => wire__crate__api__message__create_card_message_impl(port, ptr, rust_vec_len, data_len),
+        8 => {
+            wire__crate__api__message__create_custom_message_impl(port, ptr, rust_vec_len, data_len)
+        }
+        9 => wire__crate__api__message__create_face_message_impl(port, ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__message__create_file_message_by_url_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__get_conversation_list_split_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__get_conversation_recv_message_opt_impl(
+        11 => wire__crate__api__message__create_forward_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__get_designated_friends_info_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__get_friend_list_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__get_friend_list_page_impl(port, ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__get_group_application_unhandled_count_impl(
+        12 => wire__crate__api__group__create_group_impl(port, ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__message__create_image_message_by_url_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        35 => wire__crate__api__get_group_member_list_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__get_group_member_list_by_join_time_impl(
+        14 => wire__crate__api__message__create_location_message_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__get_group_members_info_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__get_group_owner_and_admin_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__get_groups_info_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__get_history_messages_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__get_joined_group_list_page_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__get_joined_groups_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__get_local_black_list_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__get_local_friend_list_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__get_local_group_member_list_impl(port, ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__get_local_joined_groups_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__get_local_recv_friend_application_list_impl(
+        15 => {
+            wire__crate__api__message__create_quote_message_impl(port, ptr, rust_vec_len, data_len)
+        }
+        16 => wire__crate__api__message__create_sound_message_by_url_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        48 => wire__crate__api__get_local_recv_group_application_list_impl(
+        17 => {
+            wire__crate__api__message__create_text_message_impl(port, ptr, rust_vec_len, data_len)
+        }
+        18 => wire__crate__api__message__create_video_message_by_url_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        19 => wire__crate__api__conversation__delete_all_conversation_from_local_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        20 => wire__crate__api__conversation__delete_conversation_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        21 => wire__crate__api__friend__delete_friend_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__message__delete_message_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__group__dismiss_group_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__message__find_message_list_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__message__get_advanced_history_message_list_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        26 => wire__crate__api__message__get_advanced_history_message_list_reverse_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        27 => wire__crate__api__friend__get_black_list_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__conversation__get_conversation_id_by_session_type_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        29 => wire__crate__api__conversation__get_conversation_list_split_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        30 => wire__crate__api__conversation__get_conversation_recv_message_opt_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        31 => wire__crate__api__friend__get_designated_friends_info_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        32 => wire__crate__api__friend__get_friend_list_impl(port, ptr, rust_vec_len, data_len),
+        33 => {
+            wire__crate__api__friend__get_friend_list_page_impl(port, ptr, rust_vec_len, data_len)
+        }
+        34 => wire__crate__api__group__get_group_application_unhandled_count_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        35 => {
+            wire__crate__api__group__get_group_member_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        36 => wire__crate__api__group__get_group_member_list_by_join_time_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        37 => {
+            wire__crate__api__group__get_group_members_info_impl(port, ptr, rust_vec_len, data_len)
+        }
+        38 => wire__crate__api__group__get_group_owner_and_admin_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        39 => wire__crate__api__group__get_groups_info_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
+            wire__crate__api__message__get_history_messages_impl(port, ptr, rust_vec_len, data_len)
+        }
+        41 => wire__crate__api__group__get_joined_group_list_page_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        42 => wire__crate__api__group__get_joined_groups_impl(port, ptr, rust_vec_len, data_len),
+        43 => {
+            wire__crate__api__friend__get_local_black_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        44 => {
+            wire__crate__api__friend__get_local_friend_list_impl(port, ptr, rust_vec_len, data_len)
+        }
+        45 => wire__crate__api__group__get_local_group_member_list_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        46 => {
+            wire__crate__api__group__get_local_joined_groups_impl(port, ptr, rust_vec_len, data_len)
+        }
+        47 => wire__crate__api__friend__get_local_recv_friend_application_list_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        48 => wire__crate__api__group__get_local_recv_group_application_list_impl(
             port,
             ptr,
             rust_vec_len,
@@ -6280,137 +6419,246 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         49 => wire__crate__api__get_login_status_impl(port, ptr, rust_vec_len, data_len),
         50 => wire__crate__api__get_login_user_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__get_multiple_conversation_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__get_one_conversation_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__get_recv_friend_application_list_impl(
+        51 => wire__crate__api__conversation__get_multiple_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__get_recv_group_application_list_impl(
+        52 => wire__crate__api__conversation__get_one_conversation_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__get_self_friend_application_list_impl(
+        53 => wire__crate__api__friend__get_recv_friend_application_list_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        56 => wire__crate__api__get_self_group_application_list_impl(
+        54 => wire__crate__api__group__get_recv_group_application_list_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__get_self_user_info_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__get_subscribe_users_status_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__get_total_unread_msg_count_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__get_user_client_config_impl(port, ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__get_user_status_impl(port, ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__get_users_in_group_impl(port, ptr, rust_vec_len, data_len),
-        63 => wire__crate__api__get_users_info_impl(port, ptr, rust_vec_len, data_len),
-        64 => wire__crate__api__get_users_info_with_cache_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__hide_conversation_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__friend__get_self_friend_application_list_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        56 => wire__crate__api__group__get_self_group_application_list_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        57 => wire__crate__api__user__get_self_user_info_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__user__get_subscribe_users_status_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        59 => wire__crate__api__conversation__get_total_unread_msg_count_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        60 => {
+            wire__crate__api__user__get_user_client_config_impl(port, ptr, rust_vec_len, data_len)
+        }
+        61 => wire__crate__api__user__get_user_status_impl(port, ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__group__get_users_in_group_impl(port, ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__user__get_users_info_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__user__get_users_info_with_cache_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        65 => wire__crate__api__conversation__hide_conversation_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         66 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
         67 => wire__crate__api__init_sdk_impl(port, ptr, rust_vec_len, data_len),
-        68 => wire__crate__api__insert_group_message_to_local_storage_impl(
+        68 => wire__crate__api__message__insert_group_message_to_local_storage_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        69 => wire__crate__api__insert_single_message_to_local_storage_impl(
+        69 => wire__crate__api__message__insert_single_message_to_local_storage_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        70 => wire__crate__api__invite_user_to_group_impl(port, ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__is_joined_group_impl(port, ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__join_group_impl(port, ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__kick_group_member_impl(port, ptr, rust_vec_len, data_len),
-        74 => wire__crate__api__list_conversations_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__group__invite_user_to_group_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__group__is_joined_group_impl(port, ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__group__join_group_impl(port, ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__group__kick_group_member_impl(port, ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__conversation__list_conversations_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         75 => wire__crate__api__listen_events_impl(port, ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__login_and_connect_impl(port, ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__login_with_token_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__logout_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__mark_conversation_read_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__mark_messages_read_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__mute_group_impl(port, ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__mute_group_member_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__network_status_changed_impl(port, ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__quit_group_impl(port, ptr, rust_vec_len, data_len),
-        85 => wire__crate__api__refuse_friend_application_impl(port, ptr, rust_vec_len, data_len),
-        86 => wire__crate__api__refuse_group_application_impl(port, ptr, rust_vec_len, data_len),
-        87 => wire__crate__api__remove_black_impl(port, ptr, rust_vec_len, data_len),
-        88 => wire__crate__api__reset_conversation_group_at_type_impl(
+        76 => wire__crate__api__login_with_token_impl(port, ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__logout_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__conversation__mark_conversation_read_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        89 => wire__crate__api__revoke_message_impl(port, ptr, rust_vec_len, data_len),
-        90 => wire__crate__api__search_conversations_impl(port, ptr, rust_vec_len, data_len),
-        91 => wire__crate__api__search_friends_impl(port, ptr, rust_vec_len, data_len),
-        92 => wire__crate__api__search_group_members_impl(port, ptr, rust_vec_len, data_len),
-        93 => wire__crate__api__search_groups_impl(port, ptr, rust_vec_len, data_len),
-        94 => wire__crate__api__search_local_messages_impl(port, ptr, rust_vec_len, data_len),
-        95 => {
-            wire__crate__api__search_local_messages_advanced_impl(port, ptr, rust_vec_len, data_len)
+        79 => wire__crate__api__message__mark_messages_read_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__group__mute_group_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__group__mute_group_member_impl(port, ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__network_status_changed_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__group__quit_group_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__friend__refuse_friend_application_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        85 => wire__crate__api__group__refuse_group_application_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        86 => wire__crate__api__friend__remove_black_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__conversation__reset_conversation_group_at_type_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        88 => wire__crate__api__message__revoke_message_impl(port, ptr, rust_vec_len, data_len),
+        89 => wire__crate__api__conversation__search_conversations_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        90 => wire__crate__api__friend__search_friends_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__group__search_group_members_impl(port, ptr, rust_vec_len, data_len),
+        92 => wire__crate__api__group__search_groups_impl(port, ptr, rust_vec_len, data_len),
+        93 => {
+            wire__crate__api__message__search_local_messages_impl(port, ptr, rust_vec_len, data_len)
         }
-        96 => wire__crate__api__send_advanced_text_impl(port, ptr, rust_vec_len, data_len),
-        97 => wire__crate__api__send_at_text_impl(port, ptr, rust_vec_len, data_len),
-        98 => wire__crate__api__send_card_impl(port, ptr, rust_vec_len, data_len),
-        99 => wire__crate__api__send_custom_impl(port, ptr, rust_vec_len, data_len),
-        100 => wire__crate__api__send_file_impl(port, ptr, rust_vec_len, data_len),
-        101 => wire__crate__api__send_group_text_impl(port, ptr, rust_vec_len, data_len),
-        102 => wire__crate__api__send_location_impl(port, ptr, rust_vec_len, data_len),
-        103 => wire__crate__api__send_markdown_impl(port, ptr, rust_vec_len, data_len),
-        104 => wire__crate__api__send_merge_impl(port, ptr, rust_vec_len, data_len),
-        105 => wire__crate__api__send_message_impl(port, ptr, rust_vec_len, data_len),
-        106 => wire__crate__api__send_picture_impl(port, ptr, rust_vec_len, data_len),
-        107 => wire__crate__api__send_quote_impl(port, ptr, rust_vec_len, data_len),
-        108 => wire__crate__api__send_sound_impl(port, ptr, rust_vec_len, data_len),
-        109 => wire__crate__api__send_text_impl(port, ptr, rust_vec_len, data_len),
-        110 => wire__crate__api__send_typing_impl(port, ptr, rust_vec_len, data_len),
-        111 => wire__crate__api__send_video_impl(port, ptr, rust_vec_len, data_len),
-        112 => wire__crate__api__set_app_background_status_impl(port, ptr, rust_vec_len, data_len),
-        113 => wire__crate__api__set_conversation_draft_impl(port, ptr, rust_vec_len, data_len),
-        114 => wire__crate__api__set_conversation_pinned_impl(port, ptr, rust_vec_len, data_len),
-        115 => {
-            wire__crate__api__set_conversation_private_chat_impl(port, ptr, rust_vec_len, data_len)
+        94 => wire__crate__api__message__search_local_messages_advanced_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        95 => wire__crate__api__message__send_advanced_text_impl(port, ptr, rust_vec_len, data_len),
+        96 => wire__crate__api__message__send_at_text_impl(port, ptr, rust_vec_len, data_len),
+        97 => wire__crate__api__message__send_card_impl(port, ptr, rust_vec_len, data_len),
+        98 => wire__crate__api__message__send_custom_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__message__send_file_impl(port, ptr, rust_vec_len, data_len),
+        100 => wire__crate__api__message__send_group_text_impl(port, ptr, rust_vec_len, data_len),
+        101 => wire__crate__api__message__send_location_impl(port, ptr, rust_vec_len, data_len),
+        102 => wire__crate__api__message__send_markdown_impl(port, ptr, rust_vec_len, data_len),
+        103 => wire__crate__api__message__send_merge_impl(port, ptr, rust_vec_len, data_len),
+        104 => wire__crate__api__message__send_message_impl(port, ptr, rust_vec_len, data_len),
+        105 => wire__crate__api__message__send_picture_impl(port, ptr, rust_vec_len, data_len),
+        106 => wire__crate__api__message__send_quote_impl(port, ptr, rust_vec_len, data_len),
+        107 => wire__crate__api__message__send_sound_impl(port, ptr, rust_vec_len, data_len),
+        108 => wire__crate__api__message__send_text_impl(port, ptr, rust_vec_len, data_len),
+        109 => wire__crate__api__message__send_typing_impl(port, ptr, rust_vec_len, data_len),
+        110 => wire__crate__api__message__send_video_impl(port, ptr, rust_vec_len, data_len),
+        111 => wire__crate__api__set_app_background_status_impl(port, ptr, rust_vec_len, data_len),
+        112 => wire__crate__api__conversation__set_conversation_draft_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        113 => wire__crate__api__conversation__set_conversation_pinned_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        114 => wire__crate__api__conversation__set_conversation_private_chat_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        115 => wire__crate__api__conversation__set_conversation_recv_msg_opt_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        116 => wire__crate__api__friend__set_friend_remark_impl(port, ptr, rust_vec_len, data_len),
+        117 => wire__crate__api__friend__set_friends_pin_impl(port, ptr, rust_vec_len, data_len),
+        118 => {
+            wire__crate__api__user__set_global_recv_msg_opt_impl(port, ptr, rust_vec_len, data_len)
         }
-        116 => {
-            wire__crate__api__set_conversation_recv_msg_opt_impl(port, ptr, rust_vec_len, data_len)
+        119 => wire__crate__api__group__set_group_apply_member_friend_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        120 => wire__crate__api__group__set_group_info_impl(port, ptr, rust_vec_len, data_len),
+        121 => wire__crate__api__group__set_group_look_member_info_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        122 => wire__crate__api__group__set_group_member_nickname_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        123 => {
+            wire__crate__api__group__set_group_member_role_impl(port, ptr, rust_vec_len, data_len)
         }
-        117 => wire__crate__api__set_friend_remark_impl(port, ptr, rust_vec_len, data_len),
-        118 => wire__crate__api__set_friends_pin_impl(port, ptr, rust_vec_len, data_len),
-        119 => wire__crate__api__set_global_recv_msg_opt_impl(port, ptr, rust_vec_len, data_len),
-        120 => {
-            wire__crate__api__set_group_apply_member_friend_impl(port, ptr, rust_vec_len, data_len)
+        124 => {
+            wire__crate__api__group__set_group_verification_impl(port, ptr, rust_vec_len, data_len)
         }
-        121 => wire__crate__api__set_group_info_impl(port, ptr, rust_vec_len, data_len),
-        122 => wire__crate__api__set_group_look_member_info_impl(port, ptr, rust_vec_len, data_len),
-        123 => wire__crate__api__set_group_member_nickname_impl(port, ptr, rust_vec_len, data_len),
-        124 => wire__crate__api__set_group_member_role_impl(port, ptr, rust_vec_len, data_len),
-        125 => wire__crate__api__set_group_verification_impl(port, ptr, rust_vec_len, data_len),
-        126 => wire__crate__api__set_message_local_ex_impl(port, ptr, rust_vec_len, data_len),
-        127 => wire__crate__api__set_self_info_impl(port, ptr, rust_vec_len, data_len),
-        128 => wire__crate__api__subscribe_users_status_impl(port, ptr, rust_vec_len, data_len),
-        129 => wire__crate__api__sync_and_list_impl(port, ptr, rust_vec_len, data_len),
-        130 => wire__crate__api__sync_caches_impl(port, ptr, rust_vec_len, data_len),
-        131 => wire__crate__api__sync_conversations_impl(port, ptr, rust_vec_len, data_len),
-        132 => wire__crate__api__sync_group_members_impl(port, ptr, rust_vec_len, data_len),
-        133 => wire__crate__api__transfer_group_owner_impl(port, ptr, rust_vec_len, data_len),
-        134 => wire__crate__api__un_init_sdk_impl(port, ptr, rust_vec_len, data_len),
-        135 => wire__crate__api__unsubscribe_users_status_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__update_fcm_token_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__update_token_and_reconnect_impl(port, ptr, rust_vec_len, data_len),
-        138 => wire__crate__api__upload_file_impl(port, ptr, rust_vec_len, data_len),
+        125 => {
+            wire__crate__api__message__set_message_local_ex_impl(port, ptr, rust_vec_len, data_len)
+        }
+        126 => wire__crate__api__user__set_self_info_impl(port, ptr, rust_vec_len, data_len),
+        127 => {
+            wire__crate__api__user__subscribe_users_status_impl(port, ptr, rust_vec_len, data_len)
+        }
+        128 => wire__crate__api__message__sync_and_list_impl(port, ptr, rust_vec_len, data_len),
+        129 => wire__crate__api__sync_caches_impl(port, ptr, rust_vec_len, data_len),
+        130 => wire__crate__api__conversation__sync_conversations_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        131 => wire__crate__api__group__sync_group_members_impl(port, ptr, rust_vec_len, data_len),
+        132 => {
+            wire__crate__api__group__transfer_group_owner_impl(port, ptr, rust_vec_len, data_len)
+        }
+        133 => wire__crate__api__un_init_sdk_impl(port, ptr, rust_vec_len, data_len),
+        134 => {
+            wire__crate__api__user__unsubscribe_users_status_impl(port, ptr, rust_vec_len, data_len)
+        }
+        135 => wire__crate__api__update_fcm_token_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__update_token_and_reconnect_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__upload_file_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6430,7 +6678,7 @@ fn pde_ffi_dispatcher_sync_impl(
 // Section: rust2dart
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiAdvancedHistoryResult {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiAdvancedHistoryResult {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.message_list.into_into_dart().into_dart(),
@@ -6441,18 +6689,18 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiAdvancedHistoryResult {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::FfiAdvancedHistoryResult
+    for crate::api::types::FfiAdvancedHistoryResult
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiAdvancedHistoryResult>
-    for crate::api::FfiAdvancedHistoryResult
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiAdvancedHistoryResult>
+    for crate::api::types::FfiAdvancedHistoryResult
 {
-    fn into_into_dart(self) -> crate::api::FfiAdvancedHistoryResult {
+    fn into_into_dart(self) -> crate::api::types::FfiAdvancedHistoryResult {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiBlackInfo {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiBlackInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.user_id.into_into_dart().into_dart(),
@@ -6463,14 +6711,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiBlackInfo {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiBlackInfo {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiBlackInfo> for crate::api::FfiBlackInfo {
-    fn into_into_dart(self) -> crate::api::FfiBlackInfo {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiBlackInfo
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiBlackInfo>
+    for crate::api::types::FfiBlackInfo
+{
+    fn into_into_dart(self) -> crate::api::types::FfiBlackInfo {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiConvRecvOpt {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiConvRecvOpt {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.conversation_id.into_into_dart().into_dart(),
@@ -6479,14 +6732,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiConvRecvOpt {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiConvRecvOpt {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiConvRecvOpt> for crate::api::FfiConvRecvOpt {
-    fn into_into_dart(self) -> crate::api::FfiConvRecvOpt {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiConvRecvOpt
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiConvRecvOpt>
+    for crate::api::types::FfiConvRecvOpt
+{
+    fn into_into_dart(self) -> crate::api::types::FfiConvRecvOpt {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiConversation {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiConversation {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.conversation_id.into_into_dart().into_dart(),
@@ -6509,16 +6767,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiConversation {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiConversation {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiConversation>
-    for crate::api::FfiConversation
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiConversation
 {
-    fn into_into_dart(self) -> crate::api::FfiConversation {
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiConversation>
+    for crate::api::types::FfiConversation
+{
+    fn into_into_dart(self) -> crate::api::types::FfiConversation {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiDraftMessage {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiDraftMessage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.client_msg_id.into_into_dart().into_dart(),
@@ -6529,28 +6790,31 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiDraftMessage {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiDraftMessage {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiDraftMessage>
-    for crate::api::FfiDraftMessage
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiDraftMessage
 {
-    fn into_into_dart(self) -> crate::api::FfiDraftMessage {
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiDraftMessage>
+    for crate::api::types::FfiDraftMessage
+{
+    fn into_into_dart(self) -> crate::api::types::FfiDraftMessage {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiEvent {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
-            crate::api::FfiEvent::Connected => [0.into_dart()].into_dart(),
-            crate::api::FfiEvent::Disconnected { reason } => {
+            crate::api::types::FfiEvent::Connected => [0.into_dart()].into_dart(),
+            crate::api::types::FfiEvent::Disconnected { reason } => {
                 [1.into_dart(), reason.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::FfiEvent::KickedOffline => [2.into_dart()].into_dart(),
-            crate::api::FfiEvent::UserTokenExpired => [3.into_dart()].into_dart(),
-            crate::api::FfiEvent::NewMessage { msg } => {
+            crate::api::types::FfiEvent::KickedOffline => [2.into_dart()].into_dart(),
+            crate::api::types::FfiEvent::UserTokenExpired => [3.into_dart()].into_dart(),
+            crate::api::types::FfiEvent::NewMessage { msg } => {
                 [4.into_dart(), msg.into_into_dart().into_dart()].into_dart()
             }
-            crate::api::FfiEvent::MsgRevoked {
+            crate::api::types::FfiEvent::MsgRevoked {
                 conversation_id,
                 seq,
             } => [
@@ -6559,7 +6823,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
                 seq.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::FfiEvent::FriendChanged {
+            crate::api::types::FfiEvent::FriendChanged {
                 content_type,
                 detail,
             } => [
@@ -6568,7 +6832,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
                 detail.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::FfiEvent::GroupChanged {
+            crate::api::types::FfiEvent::GroupChanged {
                 content_type,
                 detail,
             } => [
@@ -6577,7 +6841,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
                 detail.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::FfiEvent::Notification {
+            crate::api::types::FfiEvent::Notification {
                 content_type,
                 detail,
             } => [
@@ -6586,7 +6850,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
                 detail.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::FfiEvent::UserOnlineStatusChanged {
+            crate::api::types::FfiEvent::UserOnlineStatusChanged {
                 user_id,
                 platform_ids,
             } => [
@@ -6595,7 +6859,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
                 platform_ids.into_into_dart().into_dart(),
             ]
             .into_dart(),
-            crate::api::FfiEvent::StreamMsg {
+            crate::api::types::FfiEvent::StreamMsg {
                 conversation_id,
                 client_msg_id,
                 start_index,
@@ -6616,14 +6880,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiEvent {
         }
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiEvent {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiEvent> for crate::api::FfiEvent {
-    fn into_into_dart(self) -> crate::api::FfiEvent {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::FfiEvent {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiEvent>
+    for crate::api::types::FfiEvent
+{
+    fn into_into_dart(self) -> crate::api::types::FfiEvent {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiFriend {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiFriend {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.user_id.into_into_dart().into_dart(),
@@ -6634,14 +6900,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiFriend {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiFriend {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiFriend> for crate::api::FfiFriend {
-    fn into_into_dart(self) -> crate::api::FfiFriend {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::FfiFriend {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiFriend>
+    for crate::api::types::FfiFriend
+{
+    fn into_into_dart(self) -> crate::api::types::FfiFriend {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiFriendApplication {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiFriendApplication {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.from_user_id.into_into_dart().into_dart(),
@@ -6660,18 +6928,18 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiFriendApplication {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::FfiFriendApplication
+    for crate::api::types::FfiFriendApplication
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiFriendApplication>
-    for crate::api::FfiFriendApplication
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiFriendApplication>
+    for crate::api::types::FfiFriendApplication
 {
-    fn into_into_dart(self) -> crate::api::FfiFriendApplication {
+    fn into_into_dart(self) -> crate::api::types::FfiFriendApplication {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiGroup {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiGroup {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.group_id.into_into_dart().into_dart(),
@@ -6685,14 +6953,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiGroup {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiGroup {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiGroup> for crate::api::FfiGroup {
-    fn into_into_dart(self) -> crate::api::FfiGroup {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::FfiGroup {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiGroup>
+    for crate::api::types::FfiGroup
+{
+    fn into_into_dart(self) -> crate::api::types::FfiGroup {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiGroupApplication {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiGroupApplication {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.group_id.into_into_dart().into_dart(),
@@ -6711,18 +6981,18 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiGroupApplication {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::FfiGroupApplication
+    for crate::api::types::FfiGroupApplication
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiGroupApplication>
-    for crate::api::FfiGroupApplication
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiGroupApplication>
+    for crate::api::types::FfiGroupApplication
 {
-    fn into_into_dart(self) -> crate::api::FfiGroupApplication {
+    fn into_into_dart(self) -> crate::api::types::FfiGroupApplication {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiGroupMember {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiGroupMember {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.group_id.into_into_dart().into_dart(),
@@ -6738,14 +7008,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiGroupMember {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiGroupMember {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiGroupMember> for crate::api::FfiGroupMember {
-    fn into_into_dart(self) -> crate::api::FfiGroupMember {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiGroupMember
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiGroupMember>
+    for crate::api::types::FfiGroupMember
+{
+    fn into_into_dart(self) -> crate::api::types::FfiGroupMember {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiMessage {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiMessage {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.conversation_id.into_into_dart().into_dart(),
@@ -6762,14 +7037,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiMessage {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiMessage {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiMessage> for crate::api::FfiMessage {
-    fn into_into_dart(self) -> crate::api::FfiMessage {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::types::FfiMessage {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiMessage>
+    for crate::api::types::FfiMessage
+{
+    fn into_into_dart(self) -> crate::api::types::FfiMessage {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiOfflinePushInfo {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiOfflinePushInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.title.into_into_dart().into_dart(),
@@ -6783,18 +7060,18 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiOfflinePushInfo {
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::FfiOfflinePushInfo
+    for crate::api::types::FfiOfflinePushInfo
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiOfflinePushInfo>
-    for crate::api::FfiOfflinePushInfo
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiOfflinePushInfo>
+    for crate::api::types::FfiOfflinePushInfo
 {
-    fn into_into_dart(self) -> crate::api::FfiOfflinePushInfo {
+    fn into_into_dart(self) -> crate::api::types::FfiOfflinePushInfo {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiUserProfile {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiUserProfile {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.user_id.into_into_dart().into_dart(),
@@ -6806,14 +7083,19 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiUserProfile {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiUserProfile {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiUserProfile> for crate::api::FfiUserProfile {
-    fn into_into_dart(self) -> crate::api::FfiUserProfile {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiUserProfile
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiUserProfile>
+    for crate::api::types::FfiUserProfile
+{
+    fn into_into_dart(self) -> crate::api::types::FfiUserProfile {
         self
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::FfiUserStatus {
+impl flutter_rust_bridge::IntoDart for crate::api::types::FfiUserStatus {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.user_id.into_into_dart().into_dart(),
@@ -6823,9 +7105,14 @@ impl flutter_rust_bridge::IntoDart for crate::api::FfiUserStatus {
         .into_dart()
     }
 }
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::FfiUserStatus {}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::FfiUserStatus> for crate::api::FfiUserStatus {
-    fn into_into_dart(self) -> crate::api::FfiUserStatus {
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::types::FfiUserStatus
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::types::FfiUserStatus>
+    for crate::api::types::FfiUserStatus
+{
+    fn into_into_dart(self) -> crate::api::types::FfiUserStatus {
         self
     }
 }
@@ -6844,7 +7131,9 @@ impl SseEncode for std::collections::HashMap<String, String> {
     }
 }
 
-impl SseEncode for StreamSink<crate::api::FfiEvent, flutter_rust_bridge::for_generated::SseCodec> {
+impl SseEncode
+    for StreamSink<crate::api::types::FfiEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         unimplemented!("")
@@ -6872,16 +7161,16 @@ impl SseEncode for f64 {
     }
 }
 
-impl SseEncode for crate::api::FfiAdvancedHistoryResult {
+impl SseEncode for crate::api::types::FfiAdvancedHistoryResult {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<crate::api::FfiMessage>>::sse_encode(self.message_list, serializer);
+        <Vec<crate::api::types::FfiMessage>>::sse_encode(self.message_list, serializer);
         <i64>::sse_encode(self.last_min_seq, serializer);
         <bool>::sse_encode(self.is_end, serializer);
     }
 }
 
-impl SseEncode for crate::api::FfiBlackInfo {
+impl SseEncode for crate::api::types::FfiBlackInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.user_id, serializer);
@@ -6891,7 +7180,7 @@ impl SseEncode for crate::api::FfiBlackInfo {
     }
 }
 
-impl SseEncode for crate::api::FfiConvRecvOpt {
+impl SseEncode for crate::api::types::FfiConvRecvOpt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.conversation_id, serializer);
@@ -6899,7 +7188,7 @@ impl SseEncode for crate::api::FfiConvRecvOpt {
     }
 }
 
-impl SseEncode for crate::api::FfiConversation {
+impl SseEncode for crate::api::types::FfiConversation {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.conversation_id, serializer);
@@ -6921,7 +7210,7 @@ impl SseEncode for crate::api::FfiConversation {
     }
 }
 
-impl SseEncode for crate::api::FfiDraftMessage {
+impl SseEncode for crate::api::types::FfiDraftMessage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.client_msg_id, serializer);
@@ -6931,28 +7220,28 @@ impl SseEncode for crate::api::FfiDraftMessage {
     }
 }
 
-impl SseEncode for crate::api::FfiEvent {
+impl SseEncode for crate::api::types::FfiEvent {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         match self {
-            crate::api::FfiEvent::Connected => {
+            crate::api::types::FfiEvent::Connected => {
                 <i32>::sse_encode(0, serializer);
             }
-            crate::api::FfiEvent::Disconnected { reason } => {
+            crate::api::types::FfiEvent::Disconnected { reason } => {
                 <i32>::sse_encode(1, serializer);
                 <String>::sse_encode(reason, serializer);
             }
-            crate::api::FfiEvent::KickedOffline => {
+            crate::api::types::FfiEvent::KickedOffline => {
                 <i32>::sse_encode(2, serializer);
             }
-            crate::api::FfiEvent::UserTokenExpired => {
+            crate::api::types::FfiEvent::UserTokenExpired => {
                 <i32>::sse_encode(3, serializer);
             }
-            crate::api::FfiEvent::NewMessage { msg } => {
+            crate::api::types::FfiEvent::NewMessage { msg } => {
                 <i32>::sse_encode(4, serializer);
-                <crate::api::FfiMessage>::sse_encode(msg, serializer);
+                <crate::api::types::FfiMessage>::sse_encode(msg, serializer);
             }
-            crate::api::FfiEvent::MsgRevoked {
+            crate::api::types::FfiEvent::MsgRevoked {
                 conversation_id,
                 seq,
             } => {
@@ -6960,7 +7249,7 @@ impl SseEncode for crate::api::FfiEvent {
                 <String>::sse_encode(conversation_id, serializer);
                 <i64>::sse_encode(seq, serializer);
             }
-            crate::api::FfiEvent::FriendChanged {
+            crate::api::types::FfiEvent::FriendChanged {
                 content_type,
                 detail,
             } => {
@@ -6968,7 +7257,7 @@ impl SseEncode for crate::api::FfiEvent {
                 <i32>::sse_encode(content_type, serializer);
                 <String>::sse_encode(detail, serializer);
             }
-            crate::api::FfiEvent::GroupChanged {
+            crate::api::types::FfiEvent::GroupChanged {
                 content_type,
                 detail,
             } => {
@@ -6976,7 +7265,7 @@ impl SseEncode for crate::api::FfiEvent {
                 <i32>::sse_encode(content_type, serializer);
                 <String>::sse_encode(detail, serializer);
             }
-            crate::api::FfiEvent::Notification {
+            crate::api::types::FfiEvent::Notification {
                 content_type,
                 detail,
             } => {
@@ -6984,7 +7273,7 @@ impl SseEncode for crate::api::FfiEvent {
                 <i32>::sse_encode(content_type, serializer);
                 <String>::sse_encode(detail, serializer);
             }
-            crate::api::FfiEvent::UserOnlineStatusChanged {
+            crate::api::types::FfiEvent::UserOnlineStatusChanged {
                 user_id,
                 platform_ids,
             } => {
@@ -6992,7 +7281,7 @@ impl SseEncode for crate::api::FfiEvent {
                 <String>::sse_encode(user_id, serializer);
                 <Vec<i32>>::sse_encode(platform_ids, serializer);
             }
-            crate::api::FfiEvent::StreamMsg {
+            crate::api::types::FfiEvent::StreamMsg {
                 conversation_id,
                 client_msg_id,
                 start_index,
@@ -7013,7 +7302,7 @@ impl SseEncode for crate::api::FfiEvent {
     }
 }
 
-impl SseEncode for crate::api::FfiFriend {
+impl SseEncode for crate::api::types::FfiFriend {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.user_id, serializer);
@@ -7023,7 +7312,7 @@ impl SseEncode for crate::api::FfiFriend {
     }
 }
 
-impl SseEncode for crate::api::FfiFriendApplication {
+impl SseEncode for crate::api::types::FfiFriendApplication {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.from_user_id, serializer);
@@ -7040,7 +7329,7 @@ impl SseEncode for crate::api::FfiFriendApplication {
     }
 }
 
-impl SseEncode for crate::api::FfiGroup {
+impl SseEncode for crate::api::types::FfiGroup {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.group_id, serializer);
@@ -7053,7 +7342,7 @@ impl SseEncode for crate::api::FfiGroup {
     }
 }
 
-impl SseEncode for crate::api::FfiGroupApplication {
+impl SseEncode for crate::api::types::FfiGroupApplication {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.group_id, serializer);
@@ -7070,7 +7359,7 @@ impl SseEncode for crate::api::FfiGroupApplication {
     }
 }
 
-impl SseEncode for crate::api::FfiGroupMember {
+impl SseEncode for crate::api::types::FfiGroupMember {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.group_id, serializer);
@@ -7085,7 +7374,7 @@ impl SseEncode for crate::api::FfiGroupMember {
     }
 }
 
-impl SseEncode for crate::api::FfiMessage {
+impl SseEncode for crate::api::types::FfiMessage {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.conversation_id, serializer);
@@ -7101,7 +7390,7 @@ impl SseEncode for crate::api::FfiMessage {
     }
 }
 
-impl SseEncode for crate::api::FfiOfflinePushInfo {
+impl SseEncode for crate::api::types::FfiOfflinePushInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.title, serializer);
@@ -7113,7 +7402,7 @@ impl SseEncode for crate::api::FfiOfflinePushInfo {
     }
 }
 
-impl SseEncode for crate::api::FfiUserProfile {
+impl SseEncode for crate::api::types::FfiUserProfile {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.user_id, serializer);
@@ -7124,7 +7413,7 @@ impl SseEncode for crate::api::FfiUserProfile {
     }
 }
 
-impl SseEncode for crate::api::FfiUserStatus {
+impl SseEncode for crate::api::types::FfiUserStatus {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.user_id, serializer);
@@ -7157,112 +7446,112 @@ impl SseEncode for Vec<String> {
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiBlackInfo> {
+impl SseEncode for Vec<crate::api::types::FfiBlackInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiBlackInfo>::sse_encode(item, serializer);
+            <crate::api::types::FfiBlackInfo>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiConvRecvOpt> {
+impl SseEncode for Vec<crate::api::types::FfiConvRecvOpt> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiConvRecvOpt>::sse_encode(item, serializer);
+            <crate::api::types::FfiConvRecvOpt>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiConversation> {
+impl SseEncode for Vec<crate::api::types::FfiConversation> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiConversation>::sse_encode(item, serializer);
+            <crate::api::types::FfiConversation>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiFriend> {
+impl SseEncode for Vec<crate::api::types::FfiFriend> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiFriend>::sse_encode(item, serializer);
+            <crate::api::types::FfiFriend>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiFriendApplication> {
+impl SseEncode for Vec<crate::api::types::FfiFriendApplication> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiFriendApplication>::sse_encode(item, serializer);
+            <crate::api::types::FfiFriendApplication>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiGroup> {
+impl SseEncode for Vec<crate::api::types::FfiGroup> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiGroup>::sse_encode(item, serializer);
+            <crate::api::types::FfiGroup>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiGroupApplication> {
+impl SseEncode for Vec<crate::api::types::FfiGroupApplication> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiGroupApplication>::sse_encode(item, serializer);
+            <crate::api::types::FfiGroupApplication>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiGroupMember> {
+impl SseEncode for Vec<crate::api::types::FfiGroupMember> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiGroupMember>::sse_encode(item, serializer);
+            <crate::api::types::FfiGroupMember>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiMessage> {
+impl SseEncode for Vec<crate::api::types::FfiMessage> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiMessage>::sse_encode(item, serializer);
+            <crate::api::types::FfiMessage>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiUserProfile> {
+impl SseEncode for Vec<crate::api::types::FfiUserProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiUserProfile>::sse_encode(item, serializer);
+            <crate::api::types::FfiUserProfile>::sse_encode(item, serializer);
         }
     }
 }
 
-impl SseEncode for Vec<crate::api::FfiUserStatus> {
+impl SseEncode for Vec<crate::api::types::FfiUserStatus> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
-            <crate::api::FfiUserStatus>::sse_encode(item, serializer);
+            <crate::api::types::FfiUserStatus>::sse_encode(item, serializer);
         }
     }
 }
@@ -7317,12 +7606,12 @@ impl SseEncode for Option<String> {
     }
 }
 
-impl SseEncode for Option<crate::api::FfiOfflinePushInfo> {
+impl SseEncode for Option<crate::api::types::FfiOfflinePushInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::api::FfiOfflinePushInfo>::sse_encode(value, serializer);
+            <crate::api::types::FfiOfflinePushInfo>::sse_encode(value, serializer);
         }
     }
 }

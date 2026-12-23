@@ -1,17 +1,8 @@
 use anyhow::Result;
 use serde::Deserialize;
 
-use crate::ws::Platform;
-
-/// OpenIM REST API 通用外层响应（泛型 T 对应具体的 data 结构）
-#[derive(Deserialize)]
-struct ApiResp<T> {
-    #[serde(rename = "errCode")]
-    err_code: i32,
-    #[serde(rename = "errMsg")]
-    err_msg: String,
-    data: Option<T>,
-}
+use crate::http::{ApiResp, next_operation_id};
+use crate::Platform;
 
 #[derive(Deserialize)]
 struct TokenData {
@@ -27,12 +18,12 @@ pub async fn get_user_token(
     platform: Platform,
 ) -> Result<String> {
     let base = api_addr.trim_end_matches('/');
-    let client = reqwest::Client::builder().no_proxy().build()?;
+    let client = reqwest::Client::builder().build()?;
 
     // 1. 获取管理员 token
     let admin_resp: ApiResp<TokenData> = client
         .post(format!("{base}/auth/get_admin_token"))
-        .header("operationID", "rust_get_admin_token")
+        .header("operationID", next_operation_id("auth_admin"))
         .json(&serde_json::json!({
             "secret": secret,
             "userID": admin_user_id,
@@ -42,22 +33,15 @@ pub async fn get_user_token(
         .json()
         .await?;
 
-    if admin_resp.err_code != 0 {
-        anyhow::bail!(
-            "get_admin_token failed: code={}, msg={}",
-            admin_resp.err_code,
-            admin_resp.err_msg
-        );
-    }
     let admin_token = admin_resp
-        .data
+        .ensure_ok("get_admin_token")?
         .ok_or_else(|| anyhow::anyhow!("admin token data is empty"))?
         .token;
 
     // 2. 用管理员 token 换取目标用户的 token
     let user_resp: ApiResp<TokenData> = client
         .post(format!("{base}/auth/get_user_token"))
-        .header("operationID", "rust_get_user_token")
+        .header("operationID", next_operation_id("auth_user"))
         .header("token", &admin_token)
         .json(&serde_json::json!({
             "userID": user_id,
@@ -68,15 +52,8 @@ pub async fn get_user_token(
         .json()
         .await?;
 
-    if user_resp.err_code != 0 {
-        anyhow::bail!(
-            "get_user_token failed: code={}, msg={}",
-            user_resp.err_code,
-            user_resp.err_msg
-        );
-    }
     let user_token = user_resp
-        .data
+        .ensure_ok("get_user_token")?
         .ok_or_else(|| anyhow::anyhow!("user token data is empty"))?
         .token;
 

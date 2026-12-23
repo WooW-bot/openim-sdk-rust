@@ -17,10 +17,10 @@ use std::sync::{Arc, OnceLock};
 use crate::frb_generated::StreamSink;
 use anyhow::Result;
 use flutter_rust_bridge::frb;
-use openim_core::auth::get_user_token;
 use openim_core::db::LocalDb;
 use openim_core::http::OpenimHttpClient;
-use openim_core::ws::{LoginStatus, Platform, SdkEvent, WsClient, connect_with_http, sync_all_caches};
+use openim_core::ws::{SdkEvent, WsClient, connect_with_http, sync_all_caches};
+use openim_core::{LoginStatus, Platform};
 use tokio::sync::RwLock;
 
 pub(crate) struct SdkState {
@@ -59,33 +59,7 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-/// 1. 开发快捷登录（通过 admin secret 获取 token 并建连）
-pub async fn login_and_connect(
-    api_addr: String,
-    ws_addr: String,
-    user_id: String,
-    db_path: String,
-) -> Result<()> {
-    let platform = Platform::Linux;
-    {
-        let mut guard = state().write().await;
-        if let Some(old) = guard.client.take() {
-            old.close();
-        }
-        guard.login_status = LoginStatus::Logging;
-    }
-
-    let token = match get_user_token(&api_addr, "openIM123", "imAdmin", &user_id, platform).await {
-        Ok(t) => t,
-        Err(e) => {
-            state().write().await.login_status = LoginStatus::Logout;
-            return Err(e);
-        }
-    };
-    login_with_token(api_addr, ws_addr, user_id, token, platform as i32, db_path).await
-}
-
-/// 1b. 生产环境登录（使用业务服务端下发的 token 直接建连）
+/// 1. 生产环境登录（使用业务服务端下发的 token 直接建连）
 pub async fn login_with_token(
     api_addr: String,
     ws_addr: String,
@@ -94,18 +68,7 @@ pub async fn login_with_token(
     platform_id: i32,
     db_path: String,
 ) -> Result<()> {
-    let platform = match platform_id {
-        1 => Platform::Ios,
-        2 => Platform::Android,
-        3 => Platform::Windows,
-        4 => Platform::Osx,
-        5 => Platform::Web,
-        7 => Platform::Linux,
-        8 => Platform::AndroidPad,
-        9 => Platform::IPad,
-        11 => Platform::HarmonyOs,
-        _ => Platform::Linux,
-    };
+    let platform = Platform::from_id(platform_id);
 
     {
         let mut guard = state().write().await;

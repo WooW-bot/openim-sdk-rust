@@ -1,8 +1,19 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-static HTTP_OP_SEQ: AtomicU64 = AtomicU64::new(1);
+static OP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+/// 生成全链路追踪 ID：`{prefix}_{unix_ms}_{seq}`
+pub(crate) fn next_operation_id(prefix: &str) -> String {
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let seq = OP_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("{prefix}_{now_ms}_{seq}")
+}
 
 pub mod group_role_level {
     pub const OWNER: i32 = 100;
@@ -21,12 +32,31 @@ pub mod group_member_filter {
 
 /// 通用 API 外层响应
 #[derive(Deserialize)]
-struct ApiResp<T> {
+pub(crate) struct ApiResp<T> {
     #[serde(rename = "errCode")]
-    err_code: i32,
-    #[serde(rename = "errMsg")]
-    err_msg: String,
-    data: Option<T>,
+    pub(crate) err_code: i32,
+    #[serde(rename = "errMsg", default)]
+    pub(crate) err_msg: String,
+    #[serde(rename = "errDlt", default)]
+    pub(crate) err_dlt: String,
+    pub(crate) data: Option<T>,
+}
+
+impl<T> ApiResp<T> {
+    pub(crate) fn ensure_ok(self, context: &str) -> Result<Option<T>> {
+        if self.err_code != 0 {
+            if self.err_dlt.is_empty() {
+                anyhow::bail!("{context} failed: code={}, msg={}", self.err_code, self.err_msg);
+            }
+            anyhow::bail!(
+                "{context} failed: code={}, msg={}, dlt={}",
+                self.err_code,
+                self.err_msg,
+                self.err_dlt
+            );
+        }
+        Ok(self.data)
+    }
 }
 
 #[derive(Serialize)]
@@ -271,7 +301,7 @@ pub struct OpenimHttpClient {
 
 impl OpenimHttpClient {
     pub fn new(api_addr: &str, token: Option<String>) -> Result<Self> {
-        let client = reqwest::Client::builder().no_proxy().build()?;
+        let client = reqwest::Client::builder().build()?;
         Ok(Self {
             client,
             api_addr: api_addr.trim_end_matches('/').to_string(),
@@ -411,7 +441,7 @@ impl OpenimHttpClient {
         Req: Serialize + ?Sized,
         Resp: DeserializeOwned,
     {
-        let op_id = format!("http_op_{}", HTTP_OP_SEQ.fetch_add(1, Ordering::Relaxed));
+        let op_id = next_operation_id("http");
         let mut req_builder = self
             .client
             .post(format!("{}{}", self.api_addr, path))
@@ -422,19 +452,12 @@ impl OpenimHttpClient {
         }
 
         let resp: ApiResp<Resp> = req_builder.json(body).send().await?.json().await?;
-        if resp.err_code != 0 {
-            anyhow::bail!(
-                "api {path} failed: code={}, msg={}",
-                resp.err_code,
-                resp.err_msg
-            );
-        }
-        resp.data
+        resp.ensure_ok(&format!("api {path}"))?
             .ok_or_else(|| anyhow::anyhow!("api {path} returned empty data"))
     }
 
     async fn post_empty<Req: Serialize>(&self, path: &str, body: &Req) -> Result<()> {
-        let op_id = format!("http_op_{}", HTTP_OP_SEQ.fetch_add(1, Ordering::Relaxed));
+        let op_id = next_operation_id("http");
         let mut req_builder = self
             .client
             .post(format!("{}{}", self.api_addr, path))
@@ -445,13 +468,7 @@ impl OpenimHttpClient {
         }
 
         let resp: ApiResp<serde_json::Value> = req_builder.json(body).send().await?.json().await?;
-        if resp.err_code != 0 {
-            anyhow::bail!(
-                "api {path} failed: code={}, msg={}",
-                resp.err_code,
-                resp.err_msg
-            );
-        }
+        resp.ensure_ok(&format!("api {path}"))?;
         Ok(())
     }
 

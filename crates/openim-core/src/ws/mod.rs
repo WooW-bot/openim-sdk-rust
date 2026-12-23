@@ -2,25 +2,11 @@ pub mod envelope;
 pub mod notification;
 pub mod sync;
 
-pub use envelope::{GeneralWsReq, GeneralWsResp, SdkType};
-pub use sync::{
-    sync_all_caches, sync_conversations_cache, sync_friends_and_blacks, sync_group_members_cache,
-    sync_groups_cache, sync_requests_cache,
-};
-use envelope::{DecodedWsResp, decode_ws_resp, encode_ws_req};
-use notification::{handle_notification_msg, handle_revoke_notification};
-use sync::update_conv_from_msgs;
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::message::{
-    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
-    PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem,
-    content_type,
-};
 use anyhow::Result;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -33,43 +19,45 @@ use openim_protocol::openim::sdkws::{
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
 use serde::Serialize;
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
+use tokio::time::timeout;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use crate::db::{LocalDb, StoredMessage};
-use crate::http::OpenimHttpClient;
+use crate::http::{OpenimHttpClient, next_operation_id};
+use crate::message::{
+    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
+    PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem,
+    content_type,
+};
+pub use crate::types::{LoginStatus, Platform};
+
+use envelope::{DecodedWsResp, decode_ws_resp, encode_ws_req};
+pub use envelope::{GeneralWsReq, GeneralWsResp, SdkType};
+use notification::{handle_notification_msg, handle_revoke_notification};
+use sync::update_conv_from_msgs;
+pub use sync::{
+    sync_all_caches, sync_conversations_cache, sync_friends_and_blacks, sync_group_members_cache,
+    sync_groups_cache, sync_requests_cache,
+};
+
+const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const WS_PING_INTERVAL: Duration = Duration::from_secs(20);
+const WS_PONG_TIMEOUT: Duration = Duration::from_secs(45);
+const WS_BACKOFF_INITIAL: Duration = Duration::from_secs(1);
+const WS_BACKOFF_MAX: Duration = Duration::from_secs(30);
+const WS_BACKOFF_NETWORK_SWITCH: Duration = Duration::from_millis(200);
 
 static REQ_SEQ: AtomicU64 = AtomicU64::new(1);
 
 type PendingMap = Arc<Mutex<HashMap<String, oneshot::Sender<DecodedWsResp>>>>;
 type OnlineStatusMap = Arc<Mutex<HashMap<String, Vec<i32>>>>;
-
-/// OpenIM 支持的客户端平台类型（对应 protocol/constant/platform_id_to_name.go）
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum Platform {
-    Ios = 1,
-    Android = 2,
-    Windows = 3,
-    Osx = 4,
-    Web = 5,
-    MiniWeb = 6,
-    Linux = 7,
-    AndroidPad = 8,
-    IPad = 9,
-    Admin = 10,
-    HarmonyOs = 11,
-    Bot = 12,
-}
-
-/// 登录状态（与 openim-sdk-core 对齐：1=未登录/已登出, 2=登录中, 3=已登录）
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum LoginStatus {
-    Logout = 1,
-    Logging = 2,
-    Logged = 3,
-}
+type WsRawStream = tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+type WsSink = futures_util::stream::SplitSink<WsRawStream, WsMessage>;
+type WsStream = futures_util::stream::SplitStream<WsRawStream>;
 
 /// SDK 对外推送的连接与消息事件
 #[derive(Debug, Clone)]
@@ -79,11 +67,26 @@ pub enum SdkEvent {
     KickedOffline,
     UserTokenExpired,
     NewMessage(StoredMessage),
-    MsgRevoked { conversation_id: String, seq: i64 },
-    FriendChanged { content_type: i32, detail: String },
-    GroupChanged { content_type: i32, detail: String },
-    Notification { content_type: i32, detail: String },
-    UserOnlineStatusChanged { user_id: String, platform_ids: Vec<i32> },
+    MsgRevoked {
+        conversation_id: String,
+        seq: i64,
+    },
+    FriendChanged {
+        content_type: i32,
+        detail: String,
+    },
+    GroupChanged {
+        content_type: i32,
+        detail: String,
+    },
+    Notification {
+        content_type: i32,
+        detail: String,
+    },
+    UserOnlineStatusChanged {
+        user_id: String,
+        platform_ids: Vec<i32>,
+    },
     StreamMsg {
         conversation_id: String,
         client_msg_id: String,
@@ -139,7 +142,16 @@ pub async fn connect_with_http(
     db: Arc<LocalDb>,
     http: Option<OpenimHttpClient>,
 ) -> Result<WsClient> {
-    connect_with_sdk_type(ws_addr, user_id, token, platform, db, http, SdkType::default()).await
+    connect_with_sdk_type(
+        ws_addr,
+        user_id,
+        token,
+        platform,
+        db,
+        http,
+        SdkType::default(),
+    )
+    .await
 }
 
 /// 建立 WebSocket 连接并指定外层信封协议（`SdkType::Js` 或 `SdkType::Pb`）
@@ -155,139 +167,33 @@ pub async fn connect_with_sdk_type(
     let url = build_ws_url(ws_addr, user_id, token, platform, sdk_type)?;
     log::info!("Connecting to: {ws_addr} (sdkType={})", sdk_type.as_str());
 
-    let (ws_stream, resp) = connect_async(&url).await?;
-    log::info!(
-        "Connected! HTTP status: {} (sdkType={})",
-        resp.status(),
-        sdk_type.as_str()
-    );
-
-    // 拆分为写端(Sink)和读端(Stream)
-    let (write, read) = ws_stream.split();
-    let mut initial_stream = Some((write, read));
-    let url_for_reconn = url.clone();
+    let initial_stream = dial_ws(&url, "Connected", sdk_type).await?;
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
-    let pending_for_read = Arc::clone(&pending);
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(32);
-    let db_for_read = Arc::clone(&db);
+    let (tx, rx) = mpsc::channel::<Vec<u8>>(32);
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
-    let event_tx_for_read = event_tx.clone();
-    let user_id_for_read = user_id.to_string();
-    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let reconnect_notify = Arc::new(Notify::new());
-    let reconnect_for_loop = Arc::clone(&reconnect_notify);
-    let online_statuses: Arc<Mutex<HashMap<String, Vec<i32>>>> =
-        Arc::new(Mutex::new(HashMap::new()));
-    let online_for_read = Arc::clone(&online_statuses);
+    let online_statuses: OnlineStatusMap = Arc::new(Mutex::new(HashMap::new()));
 
-    tokio::spawn(async move {
-        let mut backoff = Duration::from_secs(1);
+    let ctx = WsLoopCtx {
+        ws_addr: ws_addr.to_string(),
+        user_id: user_id.to_string(),
+        token: token.to_string(),
+        platform,
+        sdk_type,
+        http,
+        pending: Arc::clone(&pending),
+        db: Arc::clone(&db),
+        event_tx: event_tx.clone(),
+        online_statuses: Arc::clone(&online_statuses),
+        rx,
+        shutdown_rx,
+        reconnect_notify: Arc::clone(&reconnect_notify),
+        backoff: WS_BACKOFF_INITIAL,
+    };
 
-        'outer: loop {
-            if *shutdown_rx.borrow() {
-                break 'outer;
-            }
-            // 1. 优先使用首次连接好的流；如果是断线重连，则重新拨号
-            let (mut write, mut read) = match initial_stream.take() {
-                Some(pair) => pair,
-                None => {
-                    log::info!("Reconnecting in {:?}...", backoff);
-                    tokio::time::sleep(backoff).await;
-                    match connect_async(&url_for_reconn).await {
-                        Ok((stream, _)) => {
-                            log::info!("Reconnected!");
-                            backoff = Duration::from_secs(1);
-                            stream.split()
-                        }
-                        Err(e) => {
-                            log::warn!("Reconnect failed: {e}");
-                            backoff = (backoff * 2).min(Duration::from_secs(30));
-                            continue 'outer;
-                        }
-                    }
-                }
-            };
-            let _ = event_tx_for_read.send(SdkEvent::Connected);
-
-            let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
-            // 消耗掉第 0 秒的首次 tick，避免刚连上就发 Ping
-            ping_interval.tick().await;
-
-            let mut kicked = false;
-            // 2. 内层单连接事件循环
-            loop {
-                tokio::select! {
-                    // 分支 1：接收服务端推送或回包
-                    msg = read.next() => {
-                        match msg {
-                            Some(Ok(WsMessage::Binary(bytes))) => {
-                                if handle_binary_msg(&bytes, sdk_type, &pending_for_read, &db_for_read, &event_tx_for_read, &user_id_for_read, http.as_ref(), Some(&online_for_read)) {
-                                    kicked = true;
-                                    break;
-                                }
-                            }
-                            Some(Ok(WsMessage::Pong(_))) => {
-                                log::debug!("Recv Pong");
-                            }
-                            Some(Ok(m)) => log::debug!("Received: {m:?}"),
-                            Some(Err(e)) => {
-                                log::warn!("WebSocket read error: {e}");
-                                break;
-                            }
-                            None => {
-                                log::info!("WebSocket closed by server");
-                                break;
-                            }
-                        }
-                    }
-                    // 分支 2：接收业务层要发送的二进制帧（JSON 或 Protobuf）
-                    payload = rx.recv() => {
-                        match payload {
-                            Some(bytes) => {
-                                if let Err(e) = write.send(WsMessage::Binary(bytes)).await {
-                                    log::warn!("WebSocket write error: {e}");
-                                    break;
-                                }
-                            }
-                            None => {
-                                log::info!("WsClient dropped, exiting loop");
-                                break 'outer;
-                            }
-                        }
-                    }
-                    // 分支 3：每 20 秒发一次 Ping 心跳
-                    _ = ping_interval.tick() => {
-                        log::debug!("Sending Ping...");
-                        if let Err(e) = write.send(WsMessage::Ping(Default::default())).await {
-                            log::warn!("WebSocket ping error: {e}");
-                            break;
-                        }
-                    }
-                    // 分支 4：主动登出信号
-                    _ = shutdown_rx.changed() => {
-                        if *shutdown_rx.borrow() {
-                            let _ = write.close().await;
-                            break 'outer;
-                        }
-                    }
-                    // 分支 5：网络切换强制重连信号
-                    _ = reconnect_for_loop.notified() => {
-                        let _ = write.close().await;
-                        backoff = Duration::from_millis(200);
-                        break;
-                    }
-                }
-            }
-
-            // 3. 连接已断开：清理未完成的 pending
-            pending_for_read.lock().unwrap().clear();
-            if kicked || *shutdown_rx.borrow() {
-                break 'outer;
-            }
-            let _ = event_tx_for_read.send(SdkEvent::Disconnected("Connection lost".into()));
-        }
-    });
+    tokio::spawn(ctx.run(Some(initial_stream)));
 
     Ok(WsClient {
         user_id: user_id.to_string(),
@@ -354,7 +260,7 @@ impl WsClient {
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let seq = REQ_SEQ.fetch_add(1, Ordering::Relaxed);
         let msg_incr = format!("rust_{now_ms}_{seq}");
-        let operation_id = format!("op_{now_ms}_{seq}");
+        let operation_id = next_operation_id(&format!("ws_{}", self.user_id));
 
         let payload = encode_ws_req(
             self.sdk_type,
@@ -844,6 +750,234 @@ impl WsClient {
     }
 }
 
+enum SessionExit {
+    Shutdown,
+    Kicked,
+    Disconnected(String),
+    NetworkSwitched,
+}
+
+struct WsLoopCtx {
+    ws_addr: String,
+    user_id: String,
+    token: String,
+    platform: Platform,
+    sdk_type: SdkType,
+    http: Option<OpenimHttpClient>,
+    pending: PendingMap,
+    db: Arc<LocalDb>,
+    event_tx: broadcast::Sender<SdkEvent>,
+    online_statuses: OnlineStatusMap,
+    rx: mpsc::Receiver<Vec<u8>>,
+    shutdown_rx: watch::Receiver<bool>,
+    reconnect_notify: Arc<Notify>,
+    backoff: Duration,
+}
+
+impl WsLoopCtx {
+    async fn run(mut self, mut initial_stream: Option<(WsSink, WsStream)>) {
+        loop {
+            if *self.shutdown_rx.borrow() {
+                break;
+            }
+
+            let (mut write, mut read) = match initial_stream.take() {
+                Some(pair) => pair,
+                None => match self.reconnect().await {
+                    Some(pair) => {
+                        self.backoff = WS_BACKOFF_INITIAL;
+                        pair
+                    }
+                    None => break,
+                },
+            };
+
+            let _ = self.event_tx.send(SdkEvent::Connected);
+            let exit = self.run_session(&mut write, &mut read).await;
+
+            // 连接已断开：清理未完成的 pending
+            self.pending.lock().unwrap().clear();
+
+            match exit {
+                SessionExit::Shutdown | SessionExit::Kicked => break,
+                SessionExit::NetworkSwitched => {
+                    self.backoff = WS_BACKOFF_NETWORK_SWITCH;
+                    let _ = self
+                        .event_tx
+                        .send(SdkEvent::Disconnected("network switched".into()));
+                }
+                SessionExit::Disconnected(reason) => {
+                    let _ = self.event_tx.send(SdkEvent::Disconnected(reason));
+                }
+            }
+        }
+    }
+
+    async fn reconnect(&mut self) -> Option<(WsSink, WsStream)> {
+        loop {
+            if *self.shutdown_rx.borrow() {
+                return None;
+            }
+
+            log::info!("Reconnecting in {:?}...", self.backoff);
+            tokio::select! {
+                _ = tokio::time::sleep(self.backoff) => {}
+                _ = self.shutdown_rx.changed() => {
+                    if *self.shutdown_rx.borrow() {
+                        return None;
+                    }
+                }
+                _ = self.reconnect_notify.notified() => {
+                    log::info!("Reconnect backoff interrupted by network change");
+                    self.backoff = WS_BACKOFF_NETWORK_SWITCH;
+                }
+            }
+
+            if *self.shutdown_rx.borrow() {
+                return None;
+            }
+
+            let reconn_url = match build_ws_url(
+                &self.ws_addr,
+                &self.user_id,
+                &self.token,
+                self.platform,
+                self.sdk_type,
+            ) {
+                Ok(u) => u,
+                Err(e) => {
+                    log::warn!("Build reconnect ws url failed: {e}");
+                    self.backoff = (self.backoff * 2).min(WS_BACKOFF_MAX);
+                    continue;
+                }
+            };
+
+            match dial_ws(&reconn_url, "Reconnected", self.sdk_type).await {
+                Ok(pair) => return Some(pair),
+                Err(e) => {
+                    log::warn!("Reconnect failed: {e}");
+                    self.backoff = (self.backoff * 2).min(WS_BACKOFF_MAX);
+                }
+            }
+        }
+    }
+
+    async fn run_session(&mut self, write: &mut WsSink, read: &mut WsStream) -> SessionExit {
+        let mut ping_interval = tokio::time::interval(WS_PING_INTERVAL);
+        // 消耗掉第 0 秒的首次 tick，避免刚连上就发 Ping
+        ping_interval.tick().await;
+        let mut last_recv = Instant::now();
+
+        loop {
+            tokio::select! {
+                // 分支 1：接收服务端推送或回包
+                msg = read.next() => {
+                    match msg {
+                        Some(Ok(WsMessage::Binary(bytes))) => {
+                            last_recv = Instant::now();
+                            if handle_binary_msg(
+                                &bytes,
+                                self.sdk_type,
+                                &self.pending,
+                                &self.db,
+                                &self.event_tx,
+                                &self.user_id,
+                                self.http.as_ref(),
+                                Some(&self.online_statuses),
+                            ) {
+                                return SessionExit::Kicked;
+                            }
+                        }
+                        Some(Ok(WsMessage::Pong(_))) => {
+                            last_recv = Instant::now();
+                            log::debug!("Recv Pong");
+                        }
+                        Some(Ok(WsMessage::Close(frame))) => {
+                            log::info!("WebSocket close frame received: {frame:?}");
+                            return SessionExit::Disconnected("server closed".into());
+                        }
+                        Some(Ok(m)) => {
+                            last_recv = Instant::now();
+                            log::debug!("Received: {m:?}");
+                        }
+                        Some(Err(e)) => {
+                            log::warn!("WebSocket read error: {e}");
+                            return SessionExit::Disconnected(format!("read error: {e}"));
+                        }
+                        None => {
+                            log::info!("WebSocket closed by server");
+                            return SessionExit::Disconnected("server closed".into());
+                        }
+                    }
+                }
+                // 分支 2：接收业务层要发送的二进制帧（JSON 或 Protobuf）
+                payload = self.rx.recv() => {
+                    match payload {
+                        Some(bytes) => {
+                            if let Err(e) = write.send(WsMessage::Binary(bytes)).await {
+                                log::warn!("WebSocket write error: {e}");
+                                return SessionExit::Disconnected(format!("write error: {e}"));
+                            }
+                        }
+                        None => {
+                            log::info!("WsClient dropped, exiting loop");
+                            return SessionExit::Shutdown;
+                        }
+                    }
+                }
+                // 分支 3：每 20 秒发一次 Ping 心跳，并检测 Pong / 收包超时
+                _ = ping_interval.tick() => {
+                    if last_recv.elapsed() > WS_PONG_TIMEOUT {
+                        log::warn!(
+                            "WebSocket heartbeat timeout (no data for {:?})",
+                            last_recv.elapsed()
+                        );
+                        close_ws_gracefully(write).await;
+                        return SessionExit::Disconnected("heartbeat timeout".into());
+                    }
+                    log::debug!("Sending Ping...");
+                    if let Err(e) = write.send(WsMessage::Ping(Default::default())).await {
+                        log::warn!("WebSocket ping error: {e}");
+                        return SessionExit::Disconnected(format!("ping error: {e}"));
+                    }
+                }
+                // 分支 4：主动登出信号
+                _ = self.shutdown_rx.changed() => {
+                    if *self.shutdown_rx.borrow() {
+                        close_ws_gracefully(write).await;
+                        return SessionExit::Shutdown;
+                    }
+                }
+                // 分支 5：网络切换强制重连信号
+                _ = self.reconnect_notify.notified() => {
+                    close_ws_gracefully(write).await;
+                    return SessionExit::NetworkSwitched;
+                }
+            }
+        }
+    }
+}
+
+async fn dial_ws(url: &str, label: &str, sdk_type: SdkType) -> Result<(WsSink, WsStream)> {
+    let start = Instant::now();
+    let (ws_stream, resp) = timeout(WS_CONNECT_TIMEOUT, connect_async(url))
+        .await
+        .map_err(|_| anyhow::anyhow!("ws connect timeout after {:?}", WS_CONNECT_TIMEOUT))??;
+    log::info!(
+        "{label}! HTTP status: {} (sdkType={}, cost={}ms)",
+        resp.status(),
+        sdk_type.as_str(),
+        start.elapsed().as_millis()
+    );
+    Ok(ws_stream.split())
+}
+
+async fn close_ws_gracefully(write: &mut WsSink) {
+    if timeout(WS_CLOSE_TIMEOUT, write.close()).await.is_err() {
+        log::warn!("WebSocket close timeout after {:?}", WS_CLOSE_TIMEOUT);
+    }
+}
+
 /// 握手参数（对应服务端 UserConnContextInfo）
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -866,11 +1000,12 @@ fn build_ws_url(
     platform: Platform,
     sdk_type: SdkType,
 ) -> Result<String> {
+    let operation_id = next_operation_id(&format!("ws_init_{user_id}"));
     let args = WsConnArgs {
         user_id,
         token,
         platform_id: platform as i32,
-        operation_id: "rust_sdk_init",
+        operation_id: &operation_id,
         sdk_type: sdk_type.as_str(),
     };
     let json_bytes = serde_json::to_vec(&args)?;
@@ -933,7 +1068,8 @@ fn handle_binary_msg(
         1003 => match UserSendMsgResp::decode(pb_bytes.as_slice()) {
             Ok(r) => log::debug!(
                 "SendMsg OK -> server_msg_id={}, client_msg_id={}",
-                r.server_msg_id, r.client_msg_id
+                r.server_msg_id,
+                r.client_msg_id
             ),
             Err(e) => log::warn!("decode UserSendMsgResp failed: {e}"),
         },
@@ -1141,7 +1277,8 @@ mod tests {
         let (tx, mut rx) = broadcast::channel::<SdkEvent>(8);
 
         let err_frame = br#"{"reqIdentifier":2001,"errCode":1501,"errMsg":"token expired","msgIncr":"m1","operationID":"op1","data":""}"#;
-        let should_stop = handle_binary_msg(err_frame, SdkType::Js, &pending, &db, &tx, "u1", None, None);
+        let should_stop =
+            handle_binary_msg(err_frame, SdkType::Js, &pending, &db, &tx, "u1", None, None);
         assert!(should_stop);
         assert!(matches!(rx.try_recv().unwrap(), SdkEvent::UserTokenExpired));
     }
@@ -1280,8 +1417,22 @@ mod tests {
 
     #[test]
     fn build_ws_url_includes_selected_sdk_type() {
-        let url_js = build_ws_url("ws://127.0.0.1:10001", "u1", "t1", Platform::Ios, SdkType::Js).unwrap();
-        let url_pb = build_ws_url("ws://127.0.0.1:10001", "u1", "t1", Platform::Ios, SdkType::Pb).unwrap();
+        let url_js = build_ws_url(
+            "ws://127.0.0.1:10001",
+            "u1",
+            "t1",
+            Platform::Ios,
+            SdkType::Js,
+        )
+        .unwrap();
+        let url_pb = build_ws_url(
+            "ws://127.0.0.1:10001",
+            "u1",
+            "t1",
+            Platform::Ios,
+            SdkType::Pb,
+        )
+        .unwrap();
         let decode_v = |url: &str| -> String {
             let v = url.split("?v=").nth(1).unwrap();
             let raw = URL_SAFE_NO_PAD.decode(v).unwrap();
