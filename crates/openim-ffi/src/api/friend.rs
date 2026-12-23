@@ -31,7 +31,7 @@ pub async fn get_friend_list() -> Result<Vec<FfiFriend>> {
 
 pub async fn add_friend(to_user_id: String, req_msg: String) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
-    http.add_friend(&user_id, &to_user_id, &req_msg).await
+    http.add_friend(&user_id, &to_user_id, &req_msg, "").await
 }
 
 /// 32. 删除好友
@@ -43,15 +43,25 @@ pub async fn delete_friend(friend_user_id: String) -> Result<()> {
 /// 33. 同意好友申请
 pub async fn accept_friend_application(from_user_id: String, handle_msg: String) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
-    http.respond_friend_apply(&user_id, &from_user_id, 1, &handle_msg)
-        .await
+    http.respond_friend_apply(
+        &user_id,
+        &from_user_id,
+        openim_core::http::friend_handle_result::AGREE,
+        &handle_msg,
+    )
+    .await
 }
 
 /// 34. 拒绝好友申请
 pub async fn refuse_friend_application(from_user_id: String, handle_msg: String) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
-    http.respond_friend_apply(&user_id, &from_user_id, -1, &handle_msg)
-        .await
+    http.respond_friend_apply(
+        &user_id,
+        &from_user_id,
+        openim_core::http::friend_handle_result::REFUSE,
+        &handle_msg,
+    )
+    .await
 }
 
 /// 35. 获取收到的好友申请列表

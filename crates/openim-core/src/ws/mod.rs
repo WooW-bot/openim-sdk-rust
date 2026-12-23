@@ -1,5 +1,6 @@
 mod connection;
 mod constants;
+pub(crate) use constants::SESSION_TYPE_SINGLE;
 mod dispatch;
 pub mod envelope;
 pub mod notification;

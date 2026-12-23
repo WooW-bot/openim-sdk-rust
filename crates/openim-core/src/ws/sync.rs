@@ -368,32 +368,75 @@ pub async fn sync_requests_cache(
     Ok(())
 }
 
-/// 同步服务端会话配置（置顶/免打扰/阅后即焚）到本地 SQLite
+/// 同步服务端会话配置（置顶/免打扰/阅后即焚）到本地 SQLite（优先走版本号增量同步）
 pub async fn sync_conversations_cache(
     http: &OpenimHttpClient,
     db: &LocalDb,
     user_id: &str,
 ) -> Result<()> {
-    let convs = http.get_all_conversations(user_id).await?;
-    for c in convs {
-        let peer_id = if c.conversation_type == SESSION_TYPE_SINGLE {
-            c.user_id
-        } else {
-            c.group_id
-        };
-        if let Err(e) = db.sync_conversation_settings(
-            &c.conversation_id,
-            c.conversation_type,
-            &peer_id,
-            c.is_pinned,
-            c.recv_msg_opt,
-            c.is_private_chat,
-            c.burn_duration,
-        ) {
-            log::error!(
-                "sync conversation settings failed (conv={}): {e}",
-                c.conversation_id
-            );
+    let apply_settings = |convs: Vec<crate::http::ServerConversation>| {
+        for c in convs {
+            let peer_id = if c.conversation_type == SESSION_TYPE_SINGLE {
+                c.user_id
+            } else {
+                c.group_id
+            };
+            if let Err(e) = db.sync_conversation_settings(
+                &c.conversation_id,
+                c.conversation_type,
+                &peer_id,
+                c.is_pinned,
+                c.recv_msg_opt,
+                c.is_private_chat,
+                c.burn_duration,
+            ) {
+                log::error!(
+                    "sync conversation settings failed (conv={}): {e}",
+                    c.conversation_id
+                );
+            }
+        }
+    };
+
+    let ver = db.get_version_sync("conversations", user_id)?;
+    let full_sync = match http
+        .get_incremental_conversations(user_id, &ver.version_id, ver.version)
+        .await
+    {
+        Ok(resp) if !resp.full => {
+            if !resp.delete.is_empty()
+                && let Err(e) = db.delete_conversations(&resp.delete)
+            {
+                log::error!("delete incremental conversations failed: {e}");
+            }
+            let upserts: Vec<crate::http::ServerConversation> =
+                resp.insert.into_iter().chain(resp.update).collect();
+            apply_settings(upserts);
+            if !resp.version_id.is_empty() {
+                db.upsert_version_sync("conversations", user_id, &resp.version_id, resp.version)?;
+            }
+            FullSyncMode::NotNeeded
+        }
+        Ok(resp) => FullSyncMode::Required {
+            version_id: resp.version_id,
+            version: resp.version,
+        },
+        Err(e) => {
+            log::warn!("incremental conversations sync failed, falling back to full: {e}");
+            FullSyncMode::Fallback
+        }
+    };
+
+    if !matches!(full_sync, FullSyncMode::NotNeeded) {
+        let convs = http.get_all_conversations(user_id).await?;
+        apply_settings(convs);
+        if let FullSyncMode::Required {
+            version_id,
+            version,
+        } = full_sync
+            && !version_id.is_empty()
+        {
+            db.upsert_version_sync("conversations", user_id, &version_id, version)?;
         }
     }
     Ok(())

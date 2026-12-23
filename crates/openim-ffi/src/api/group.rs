@@ -59,7 +59,7 @@ pub async fn create_group(
 /// 42. 申请加入群聊（join_source: 2=邀请, 3=搜索, 4=二维码）
 pub async fn join_group(group_id: String, req_msg: String, join_source: i32) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
-    http.join_group(&user_id, &group_id, &req_msg, join_source)
+    http.join_group(&user_id, &group_id, &req_msg, join_source, "")
         .await
 }
 

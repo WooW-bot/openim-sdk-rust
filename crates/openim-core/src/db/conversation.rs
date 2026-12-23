@@ -360,6 +360,24 @@ impl LocalDb {
         Ok(list)
     }
 
+    /// 批量删除本地会话（事务原子执行）
+    pub fn delete_conversations(&self, conversation_ids: &[String]) -> Result<()> {
+        if conversation_ids.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        {
+            let mut stmt =
+                tx.prepare("DELETE FROM local_conversations WHERE conversation_id = ?1")?;
+            for cid in conversation_ids {
+                stmt.execute(params![cid])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// 清空本地全部会话及消息
     pub fn delete_all_conversations(&self) -> Result<()> {
         let conn = self.lock_conn()?;
