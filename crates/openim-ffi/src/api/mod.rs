@@ -24,7 +24,7 @@ use openim_core::{LoginStatus, Platform};
 use tokio::sync::RwLock;
 
 pub(crate) struct SdkState {
-    pub(crate) client: Option<WsClient>,
+    pub(crate) client: Option<Arc<WsClient>>,
     pub(crate) db: Option<Arc<LocalDb>>,
     pub(crate) http: Option<OpenimHttpClient>,
     pub(crate) user_id: Option<String>,
@@ -104,7 +104,7 @@ pub async fn login_with_token(
                 let _ = sync_all_caches(&http_warm, &db_warm, &uid_warm).await;
             });
 
-            guard.client = Some(client);
+            guard.client = Some(Arc::new(client));
             guard.db = Some(db);
             guard.http = Some(http);
             guard.user_id = Some(user_id);
@@ -211,6 +211,14 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
 }
 
 
+pub(crate) async fn get_client() -> Result<Arc<WsClient>> {
+    let guard = state().read().await;
+    guard
+        .client
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("not logged in"))
+}
+
 pub(crate) async fn get_http_and_user() -> Result<(OpenimHttpClient, String)> {
     let guard = state().read().await;
     let http = guard
@@ -256,6 +264,8 @@ pub(crate) async fn upload_local_file(
     let bytes = std::fs::read(file_path)?;
     let path_obj = std::path::Path::new(file_path);
     let file_name = override_name
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| {
             path_obj
@@ -462,11 +472,7 @@ pub async fn un_init_sdk() -> Result<()> {
 
 /// 89. 设置 App 前后台状态（通知服务端调整推送策略）
 pub async fn set_app_background_status(is_background: bool) -> Result<()> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     client.set_app_background_status(is_background).await
 }
 

@@ -1,21 +1,9 @@
 use anyhow::Result;
 use super::types::{FfiBlackInfo, FfiFriend, FfiFriendApplication, stored_friend_to_ffi};
-use super::{get_db, get_http_and_user, state};
+use super::{get_db, get_http_and_user};
 
 pub async fn get_friend_list() -> Result<Vec<FfiFriend>> {
-    let (http, user_id) = {
-        let guard = state().read().await;
-        let http = guard
-            .http
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        let user_id = guard
-            .user_id
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        (http, user_id)
-    };
-
+    let (http, user_id) = get_http_and_user().await?;
     let friends = http.get_friend_list(&user_id).await?;
     Ok(friends
         .into_iter()
@@ -116,15 +104,7 @@ pub async fn get_black_list() -> Result<Vec<FfiBlackInfo>> {
 pub async fn get_local_friend_list() -> Result<Vec<FfiFriend>> {
     let db = get_db().await?;
     let list = db.list_friends()?;
-    Ok(list
-        .into_iter()
-        .map(|f| FfiFriend {
-            user_id: f.user_id,
-            nickname: f.nickname,
-            face_url: f.face_url,
-            remark: f.remark,
-        })
-        .collect())
+    Ok(list.into_iter().map(stored_friend_to_ffi).collect())
 }
 
 
@@ -177,6 +157,7 @@ pub async fn check_friend(user_ids: Vec<String>) -> Result<Vec<String>> {
         .into_iter()
         .map(|b| b.user_id)
         .collect();
+    // 注意：此处按产品约定排除黑名单用户（与服务端只查好友表的 IsFriend 语义不同）
     Ok(user_ids
         .into_iter()
         .filter(|uid| friends.contains(uid) && !blacks.contains(uid))
@@ -202,7 +183,7 @@ pub async fn get_designated_friends_info(user_ids: Vec<String>) -> Result<Vec<Ff
 pub async fn get_friend_list_page(offset: i64, count: i64) -> Result<Vec<FfiFriend>> {
     let db = get_db().await?;
     Ok(db
-        .list_friends_page(offset, count)?
+        .list_friends_page(offset.max(0), count.max(0))?
         .into_iter()
         .map(stored_friend_to_ffi)
         .collect())

@@ -4,22 +4,10 @@ use openim_core::ws::sync_group_members_cache;
 use super::types::{
     FfiGroup, FfiGroupApplication, FfiGroupMember, stored_group_to_ffi, stored_member_to_ffi,
 };
-use super::{get_db, get_http_and_user, state};
+use super::{get_db, get_http_and_user};
 
 pub async fn get_joined_groups() -> Result<Vec<FfiGroup>> {
-    let (http, user_id) = {
-        let guard = state().read().await;
-        let http = guard
-            .http
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        let user_id = guard
-            .user_id
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        (http, user_id)
-    };
-
+    let (http, user_id) = get_http_and_user().await?;
     let groups = http.get_joined_group_list(&user_id).await?;
     Ok(groups.into_iter().map(FfiGroup::from).collect())
 }
@@ -204,8 +192,13 @@ pub async fn accept_group_application(
     handle_msg: String,
 ) -> Result<()> {
     let (http, _) = get_http_and_user().await?;
-    http.respond_group_application(&group_id, &from_user_id, &handle_msg, 1)
-        .await
+    http.respond_group_application(
+        &group_id,
+        &from_user_id,
+        &handle_msg,
+        openim_core::http::friend_handle_result::AGREE,
+    )
+    .await
 }
 
 /// 57. 拒绝进群申请
@@ -215,8 +208,13 @@ pub async fn refuse_group_application(
     handle_msg: String,
 ) -> Result<()> {
     let (http, _) = get_http_and_user().await?;
-    http.respond_group_application(&group_id, &from_user_id, &handle_msg, -1)
-        .await
+    http.respond_group_application(
+        &group_id,
+        &from_user_id,
+        &handle_msg,
+        openim_core::http::friend_handle_result::REFUSE,
+    )
+    .await
 }
 
 
@@ -230,20 +228,7 @@ pub async fn get_local_joined_groups() -> Result<Vec<FfiGroup>> {
 pub async fn get_local_group_member_list(group_id: String) -> Result<Vec<FfiGroupMember>> {
     let db = get_db().await?;
     let list = db.list_group_members(&group_id)?;
-    Ok(list
-        .into_iter()
-        .map(|m| FfiGroupMember {
-            group_id: m.group_id,
-            user_id: m.user_id,
-            role_level: m.role_level,
-            join_time: m.join_time,
-            nickname: m.nickname,
-            face_url: m.face_url,
-            mute_end_time: m.mute_end_time,
-            join_source: 0,
-            inviter_user_id: String::new(),
-        })
-        .collect())
+    Ok(list.into_iter().map(stored_member_to_ffi).collect())
 }
 
 /// 74. 增量同步指定群组的群成员到本地缓存

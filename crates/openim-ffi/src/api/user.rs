@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 use openim_core::db::StoredUser;
 use super::types::{FfiUserProfile, FfiUserStatus};
-use super::{get_db, get_http_and_user, state};
+use super::{get_client, get_db, get_http_and_user, state};
 
 pub async fn get_self_user_info() -> Result<FfiUserProfile> {
     let (http, user_id) = get_http_and_user().await?;
@@ -50,21 +50,13 @@ pub async fn get_user_client_config() -> Result<HashMap<String, String>> {
 
 
 pub async fn subscribe_users_status(user_ids: Vec<String>) -> Result<()> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     client.subscribe_users_status(user_ids).await
 }
 
 /// 70. 取消订阅指定用户的在线状态
 pub async fn unsubscribe_users_status(user_ids: Vec<String>) -> Result<()> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     client.unsubscribe_users_status(user_ids).await
 }
 

@@ -5,24 +5,20 @@ use openim_core::http::{GroupProfile, OpenimHttpClient, UserProfile};
 use openim_core::message::session_type;
 use openim_core::ws::sync_conversations_cache;
 use super::types::{FfiConvRecvOpt, FfiConversation};
-use super::{get_db, get_http_and_user, state};
+use super::{get_client, get_db, get_http_and_user, state};
 
 pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
-    let (list, http) = {
+    let client = get_client().await?;
+    let (db, http) = {
         let guard = state().read().await;
-        let client = guard
-            .client
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
         let db = guard
             .db
-            .as_ref()
+            .clone()
             .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
-        let http = guard.http.clone();
-
-        client.sync_messages().await?;
-        (db.list_conversations()?, http)
+        (db, guard.http.clone())
     };
+    client.sync_messages().await?;
+    let list = db.list_conversations()?;
 
     let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
     enrich_conversations(&mut result, http.as_ref()).await;
@@ -34,7 +30,7 @@ async fn enrich_conversations(result: &mut [FfiConversation], http: Option<&Open
     // 收集所有单聊的 peer_id，一次性批量查出昵称和头像
     let peer_ids: Vec<String> = result
         .iter()
-        .filter(|c| c.conversation_type == 1 && !c.peer_id.is_empty())
+        .filter(|c| c.conversation_type == session_type::SINGLE && !c.peer_id.is_empty())
         .map(|c| c.peer_id.clone())
         .collect();
     if !peer_ids.is_empty() {
@@ -71,21 +67,28 @@ async fn enrich_conversations(result: &mut [FfiConversation], http: Option<&Open
     // 收集所有群聊的 peer_id（即 group_id），批量查出群名和群头像
     let group_ids: Vec<String> = result
         .iter()
-        .filter(|c| (c.conversation_type == 2 || c.conversation_type == 3) && !c.peer_id.is_empty())
+        .filter(|c| {
+            (c.conversation_type == session_type::GROUP
+                || c.conversation_type == session_type::SUPER_GROUP)
+                && !c.peer_id.is_empty()
+        })
         .map(|c| c.peer_id.clone())
         .collect();
     if !group_ids.is_empty()
-        && let Ok(groups) = http.get_groups_info(&group_ids).await {
-            let map: HashMap<String, GroupProfile> =
-                groups.into_iter().map(|g| (g.group_id.clone(), g)).collect();
-            for c in result.iter_mut() {
-                if (c.conversation_type == 2 || c.conversation_type == 3)
-                    && let Some(g) = map.get(&c.peer_id) {
-                        c.peer_nickname = g.group_name.clone();
-                        c.peer_face_url = g.face_url.clone();
-                    }
+        && let Ok(groups) = http.get_groups_info(&group_ids).await
+    {
+        let map: HashMap<String, GroupProfile> =
+            groups.into_iter().map(|g| (g.group_id.clone(), g)).collect();
+        for c in result.iter_mut() {
+            if (c.conversation_type == session_type::GROUP
+                || c.conversation_type == session_type::SUPER_GROUP)
+                && let Some(g) = map.get(&c.peer_id)
+            {
+                c.peer_nickname = g.group_name.clone();
+                c.peer_face_url = g.face_url.clone();
             }
         }
+    }
 }
 
 /// 6. 清零指定会话的未读数
@@ -198,17 +201,18 @@ pub async fn get_conversation_list_split(
     offset: i64,
     count: i64,
 ) -> Result<Vec<FfiConversation>> {
-    let (list, http) = {
+    let (client, db, http) = {
         let guard = state().read().await;
         let db = guard
             .db
-            .as_ref()
+            .clone()
             .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
-        if let Some(client) = guard.client.as_ref() {
-            let _ = client.sync_messages().await;
-        }
-        (db.list_conversations_split(offset, count)?, guard.http.clone())
+        (guard.client.clone(), db, guard.http.clone())
     };
+    if let Some(client) = client {
+        let _ = client.sync_messages().await;
+    }
+    let list = db.list_conversations_split(offset, count)?;
     let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
     enrich_conversations(&mut result, http.as_ref()).await;
     Ok(result)
@@ -219,7 +223,7 @@ pub async fn get_conversation_id_by_session_type(
     source_id: String,
     session_type: i32,
 ) -> Result<String> {
-    if session_type == 1 {
+    if session_type == openim_core::message::session_type::SINGLE {
         let self_uid = state()
             .read()
             .await

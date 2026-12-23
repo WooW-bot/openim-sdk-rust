@@ -8,28 +8,17 @@ use openim_core::message::{
 use openim_core::ws::OfflinePushParam;
 use super::conversation::get_conversation_id_by_session_type;
 use super::types::{FfiAdvancedHistoryResult, FfiDraftMessage, FfiMessage, FfiOfflinePushInfo};
-use super::{get_db, get_http_and_user, read_image_dimensions, state, upload_local_file};
+use super::{get_client, get_db, get_http_and_user, read_image_dimensions, state, upload_local_file};
 
 pub async fn send_text(recv_id: String, text: String) -> Result<String> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client.send_text_message(&recv_id, &text).await?;
     Ok(resp.server_msg_id)
 }
 
 pub async fn sync_and_list(conversation_id: String, limit: i64) -> Result<Vec<FfiMessage>> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-    let db = guard
-        .db
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+    let client = get_client().await?;
+    let db = get_db().await?;
 
     client.sync_messages().await?;
     let list = db.list_messages(&conversation_id, limit)?;
@@ -38,11 +27,7 @@ pub async fn sync_and_list(conversation_id: String, limit: i64) -> Result<Vec<Ff
 
 
 pub async fn send_group_text(group_id: String, text: String) -> Result<String> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client.send_group_text_message(&group_id, &text).await?;
     Ok(resp.server_msg_id)
 }
@@ -82,11 +67,7 @@ pub async fn send_picture(
     let (url, _, size, _, mime) =
         upload_local_file(&http, &user_id, &file_path, "image.png", None).await?;
 
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_picture_message(
             conversation_type,
@@ -121,11 +102,7 @@ pub async fn send_sound(
         ..Default::default()
     };
 
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_sound_message(conversation_type, &target_id, &elem)
         .await?;
@@ -173,11 +150,7 @@ pub async fn send_video(
         ..Default::default()
     };
 
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_video_message(conversation_type, &target_id, &elem)
         .await?;
@@ -210,11 +183,7 @@ pub async fn send_file(
         ..Default::default()
     };
 
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_file_message(conversation_type, &target_id, &elem)
         .await?;
@@ -232,11 +201,7 @@ pub async fn send_at_text(
         at_user_list: at_user_ids,
         ..Default::default()
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client.send_at_text_message(&group_id, &elem).await?;
     Ok(resp.server_msg_id)
 }
@@ -256,11 +221,7 @@ pub async fn send_card(
         face_url,
         ex,
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_card_message(conversation_type, &target_id, &elem)
         .await?;
@@ -280,11 +241,7 @@ pub async fn send_location(
         longitude,
         latitude,
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_location_message(conversation_type, &target_id, &elem)
         .await?;
@@ -304,11 +261,7 @@ pub async fn send_custom(
         description,
         extension,
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_custom_message(conversation_type, &target_id, &elem)
         .await?;
@@ -317,11 +270,7 @@ pub async fn send_custom(
 
 /// 19. 发送正在输入提示（content_type = 113，单聊）
 pub async fn send_typing(recv_id: String, msg_tips: String) -> Result<String> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client.send_typing_message(&recv_id, &msg_tips).await?;
     Ok(resp.server_msg_id)
 }
@@ -361,11 +310,7 @@ pub async fn send_quote(
         quote_message: Some(quoted_msg),
     };
 
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_quote_message(conversation_type, &target_id, &elem)
         .await?;
@@ -378,17 +323,17 @@ pub async fn get_history_messages(
     start_seq: i64,
     count: i64,
 ) -> Result<Vec<FfiMessage>> {
-    let guard = state().read().await;
-    if let Some(client) = guard.client.as_ref() {
+    let (client, db) = {
+        let guard = state().read().await;
+        (guard.client.clone(), guard.db.clone())
+    };
+    if let Some(client) = client {
         let msgs = client
             .get_history_messages_with_pull(&conversation_id, start_seq, count)
             .await?;
         return Ok(msgs.into_iter().map(FfiMessage::from).collect());
     }
-    let db = guard
-        .db
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+    let db = db.ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
     let msgs = db.list_messages_before(&conversation_id, start_seq, count)?;
     Ok(msgs.into_iter().map(FfiMessage::from).collect())
 }
@@ -479,11 +424,7 @@ pub async fn send_merge(
         abstract_list,
         multi_message,
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_merge_message(conversation_type, &target_id, &elem)
         .await?;
@@ -500,11 +441,7 @@ pub async fn send_advanced_text(
         text,
         message_entity_list: Vec::new(),
     };
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_advanced_text_message(conversation_type, &target_id, &elem)
         .await?;
@@ -517,11 +454,7 @@ pub async fn send_markdown(
     target_id: String,
     content: String,
 ) -> Result<String> {
-    let guard = state().read().await;
-    let client = guard
-        .client
-        .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+    let client = get_client().await?;
     let resp = client
         .send_markdown_message(conversation_type, &target_id, &content)
         .await?;
@@ -779,11 +712,7 @@ pub async fn send_message(
     });
 
     let send_res = {
-        let guard = state().read().await;
-        let client = guard
-            .client
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let client = get_client().await?;
         client
             .send_raw_msg(
                 target_session_type,
@@ -890,7 +819,7 @@ pub async fn insert_single_message_to_local_storage(
     } else {
         send_id.clone()
     };
-    let conv_id = get_conversation_id_by_session_type(peer, 1).await?;
+    let conv_id = get_conversation_id_by_session_type(peer, session_type::SINGLE).await?;
     let db = get_db().await?;
     let seq = -(draft.send_time.abs());
     let msg = StoredMessage {
@@ -902,7 +831,7 @@ pub async fn insert_single_message_to_local_storage(
         content_type: draft.content_type,
         content: draft.content,
         send_time: draft.send_time,
-        status: 2,
+        status: msg_status::SUCCEEDED,
         local_ex: String::new(),
     };
     db.insert_local_message(&msg, &recv_id)?;
@@ -915,7 +844,7 @@ pub async fn insert_group_message_to_local_storage(
     send_id: String,
     draft: FfiDraftMessage,
 ) -> Result<FfiMessage> {
-    let conv_id = get_conversation_id_by_session_type(group_id, 3).await?;
+    let conv_id = get_conversation_id_by_session_type(group_id, session_type::SUPER_GROUP).await?;
     let db = get_db().await?;
     let seq = -(draft.send_time.abs());
     let msg = StoredMessage {
@@ -927,7 +856,7 @@ pub async fn insert_group_message_to_local_storage(
         content_type: draft.content_type,
         content: draft.content,
         send_time: draft.send_time,
-        status: 2,
+        status: msg_status::SUCCEEDED,
         local_ex: String::new(),
     };
     db.insert_local_message(&msg, "")?;
