@@ -1,10 +1,46 @@
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
+use crate::http::group_role_level;
+
+use super::message::escape_like_pattern;
 use super::{
     LocalDb, StoredBlack, StoredFriend, StoredFriendRequest, StoredGroup, StoredGroupMember,
     StoredGroupRequest, StoredUser, VersionSyncRecord,
 };
+
+fn row_to_stored_friend(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredFriend> {
+    Ok(StoredFriend {
+        user_id: row.get(0)?,
+        nickname: row.get(1)?,
+        face_url: row.get(2)?,
+        remark: row.get(3)?,
+    })
+}
+
+fn row_to_stored_group(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredGroup> {
+    let count: i64 = row.get(3)?;
+    Ok(StoredGroup {
+        group_id: row.get(0)?,
+        group_name: row.get(1)?,
+        face_url: row.get(2)?,
+        member_count: count.max(0) as u32,
+        owner_user_id: row.get(4)?,
+        notification: row.get(5)?,
+    })
+}
+
+fn row_to_stored_group_member(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredGroupMember> {
+    Ok(StoredGroupMember {
+        group_id: row.get(0)?,
+        user_id: row.get(1)?,
+        role_level: row.get(2)?,
+        join_time: row.get(3)?,
+        nickname: row.get(4)?,
+        face_url: row.get(5)?,
+        mute_end_time: row.get(6)?,
+    })
+}
 
 impl LocalDb {
     pub fn replace_friends(&self, friends: &[StoredFriend]) -> Result<()> {
@@ -30,14 +66,7 @@ impl LocalDb {
         let mut stmt = conn.prepare(
             "SELECT user_id, nickname, face_url, remark FROM local_friends ORDER BY user_id ASC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(StoredFriend {
-                user_id: row.get(0)?,
-                nickname: row.get(1)?,
-                face_url: row.get(2)?,
-                remark: row.get(3)?,
-            })
-        })?;
+        let rows = stmt.query_map([], row_to_stored_friend)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -76,17 +105,7 @@ impl LocalDb {
         let mut stmt = conn.prepare(
             "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification FROM local_groups ORDER BY group_id ASC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            let count: i64 = row.get(3)?;
-            Ok(StoredGroup {
-                group_id: row.get(0)?,
-                group_name: row.get(1)?,
-                face_url: row.get(2)?,
-                member_count: count.max(0) as u32,
-                owner_user_id: row.get(4)?,
-                notification: row.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map([], row_to_stored_group)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -267,17 +286,7 @@ impl LocalDb {
              WHERE group_id = ?1
              ORDER BY role_level DESC, join_time ASC",
         )?;
-        let rows = stmt.query_map(params![group_id], |row| {
-            Ok(StoredGroupMember {
-                group_id: row.get(0)?,
-                user_id: row.get(1)?,
-                role_level: row.get(2)?,
-                join_time: row.get(3)?,
-                nickname: row.get(4)?,
-                face_url: row.get(5)?,
-                mute_end_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![group_id], row_to_stored_group_member)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -539,14 +548,7 @@ impl LocalDb {
             "SELECT user_id, nickname, face_url, remark
              FROM local_friends ORDER BY user_id ASC LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], |row| {
-            Ok(StoredFriend {
-                user_id: row.get(0)?,
-                nickname: row.get(1)?,
-                face_url: row.get(2)?,
-                remark: row.get(3)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![count, offset], row_to_stored_friend)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -554,24 +556,17 @@ impl LocalDb {
         Ok(list)
     }
 
-    /// 按关键词搜索本地好友（匹配 user_id / nickname / remark）
+    /// 按关键词搜索本地好友（匹配 user_id / nickname / remark，自动转义 LIKE 通配符）
     pub fn search_friends(&self, keyword: &str) -> Result<Vec<StoredFriend>> {
         let conn = self.lock_conn()?;
-        let pattern = format!("%{keyword}%");
+        let pattern = escape_like_pattern(keyword);
         let mut stmt = conn.prepare(
             "SELECT user_id, nickname, face_url, remark
              FROM local_friends
-             WHERE user_id LIKE ?1 OR nickname LIKE ?1 OR remark LIKE ?1
+             WHERE user_id LIKE ?1 ESCAPE '\\' OR nickname LIKE ?1 ESCAPE '\\' OR remark LIKE ?1 ESCAPE '\\'
              ORDER BY user_id ASC",
         )?;
-        let rows = stmt.query_map(params![pattern], |row| {
-            Ok(StoredFriend {
-                user_id: row.get(0)?,
-                nickname: row.get(1)?,
-                face_url: row.get(2)?,
-                remark: row.get(3)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![pattern], row_to_stored_friend)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -586,17 +581,7 @@ impl LocalDb {
             "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification
              FROM local_groups ORDER BY group_id ASC LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], |row| {
-            let count_val: i64 = row.get(3)?;
-            Ok(StoredGroup {
-                group_id: row.get(0)?,
-                group_name: row.get(1)?,
-                face_url: row.get(2)?,
-                member_count: count_val.max(0) as u32,
-                owner_user_id: row.get(4)?,
-                notification: row.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![count, offset], row_to_stored_group)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -615,27 +600,17 @@ impl LocalDb {
         Ok(exists > 0)
     }
 
-    /// 按关键词搜索本地群组（匹配 group_id / group_name）
+    /// 按关键词搜索本地群组（匹配 group_id / group_name，自动转义 LIKE 通配符）
     pub fn search_groups(&self, keyword: &str) -> Result<Vec<StoredGroup>> {
         let conn = self.lock_conn()?;
-        let pattern = format!("%{keyword}%");
+        let pattern = escape_like_pattern(keyword);
         let mut stmt = conn.prepare(
             "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification
              FROM local_groups
-             WHERE group_id LIKE ?1 OR group_name LIKE ?1
+             WHERE group_id LIKE ?1 ESCAPE '\\' OR group_name LIKE ?1 ESCAPE '\\'
              ORDER BY group_id ASC",
         )?;
-        let rows = stmt.query_map(params![pattern], |row| {
-            let count_val: i64 = row.get(3)?;
-            Ok(StoredGroup {
-                group_id: row.get(0)?,
-                group_name: row.get(1)?,
-                face_url: row.get(2)?,
-                member_count: count_val.max(0) as u32,
-                owner_user_id: row.get(4)?,
-                notification: row.get(5)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![pattern], row_to_stored_group)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -643,7 +618,7 @@ impl LocalDb {
         Ok(list)
     }
 
-    /// 搜索指定群的群成员（匹配 user_id / nickname）
+    /// 搜索指定群的群成员（匹配 user_id / nickname，自动转义 LIKE 通配符）
     pub fn search_group_members(
         &self,
         group_id: &str,
@@ -652,25 +627,18 @@ impl LocalDb {
         count: i64,
     ) -> Result<Vec<StoredGroupMember>> {
         let conn = self.lock_conn()?;
-        let pattern = format!("%{keyword}%");
+        let pattern = escape_like_pattern(keyword);
         let mut stmt = conn.prepare(
             "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
              FROM local_group_members
-             WHERE group_id = ?1 AND (user_id LIKE ?2 OR nickname LIKE ?2)
+             WHERE group_id = ?1 AND (user_id LIKE ?2 ESCAPE '\\' OR nickname LIKE ?2 ESCAPE '\\')
              ORDER BY role_level DESC, join_time ASC
              LIMIT ?3 OFFSET ?4",
         )?;
-        let rows = stmt.query_map(params![group_id, pattern, count, offset], |row| {
-            Ok(StoredGroupMember {
-                group_id: row.get(0)?,
-                user_id: row.get(1)?,
-                role_level: row.get(2)?,
-                join_time: row.get(3)?,
-                nickname: row.get(4)?,
-                face_url: row.get(5)?,
-                mute_end_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(
+            params![group_id, pattern, count, offset],
+            row_to_stored_group_member,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -678,26 +646,19 @@ impl LocalDb {
         Ok(list)
     }
 
-    /// 查询指定群的群主和管理员（role_level >= 60）
+    /// 查询指定群的群主和管理员（role_level >= ADMIN）
     pub fn list_group_owner_and_admin(&self, group_id: &str) -> Result<Vec<StoredGroupMember>> {
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             "SELECT group_id, user_id, role_level, join_time, nickname, face_url, mute_end_time
              FROM local_group_members
-             WHERE group_id = ?1 AND role_level >= 60
+             WHERE group_id = ?1 AND role_level >= ?2
              ORDER BY role_level DESC, join_time ASC",
         )?;
-        let rows = stmt.query_map(params![group_id], |row| {
-            Ok(StoredGroupMember {
-                group_id: row.get(0)?,
-                user_id: row.get(1)?,
-                role_level: row.get(2)?,
-                join_time: row.get(3)?,
-                nickname: row.get(4)?,
-                face_url: row.get(5)?,
-                mute_end_time: row.get(6)?,
-            })
-        })?;
+        let rows = stmt.query_map(
+            params![group_id, group_role_level::ADMIN],
+            row_to_stored_group_member,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -729,17 +690,7 @@ impl LocalDb {
         )?;
         let rows = stmt.query_map(
             params![group_id, join_time_begin, end, count, offset],
-            |row| {
-                Ok(StoredGroupMember {
-                    group_id: row.get(0)?,
-                    user_id: row.get(1)?,
-                    role_level: row.get(2)?,
-                    join_time: row.get(3)?,
-                    nickname: row.get(4)?,
-                    face_url: row.get(5)?,
-                    mute_end_time: row.get(6)?,
-                })
-            },
+            row_to_stored_group_member,
         )?;
         let mut list = Vec::new();
         for item in rows {
@@ -750,6 +701,9 @@ impl LocalDb {
 
     /// 检查给定 user_ids 中哪些在指定群内
     pub fn get_users_in_group(&self, group_id: &str, user_ids: &[String]) -> Result<Vec<String>> {
+        if user_ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.lock_conn()?;
         let mut stmt = conn.prepare(
             "SELECT 1 FROM local_group_members WHERE group_id = ?1 AND user_id = ?2 LIMIT 1",

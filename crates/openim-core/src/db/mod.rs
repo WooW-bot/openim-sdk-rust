@@ -158,9 +158,16 @@ impl LocalDb {
             .map_err(|e| anyhow::anyhow!("sqlite mutex poisoned: {e}"))
     }
 
-    /// 打开数据库并初始化表结构
+    /// 打开数据库并初始化表结构、索引与增量列迁移
     pub fn open(path: &str) -> Result<Self> {
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
+        conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
+            ",
+        )?;
         conn.execute_batch(
             "
             CREATE TABLE IF NOT EXISTS local_conv_seqs (
@@ -283,80 +290,37 @@ impl LocalDb {
                 handle_time INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (group_id, user_id)
             );
+            CREATE INDEX IF NOT EXISTS idx_local_messages_client_msg_id
+                ON local_messages(client_msg_id);
+            CREATE INDEX IF NOT EXISTS idx_local_conversations_sort
+                ON local_conversations(is_pinned, latest_msg_send_time);
             ",
         )?;
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN latest_msg_content_type INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN recv_msg_opt INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN draft_text TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN draft_text_time INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN is_private_chat INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN burn_duration INTEGER NOT NULL DEFAULT 30",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_conversations ADD COLUMN group_at_type INTEGER NOT NULL DEFAULT 0",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_messages ADD COLUMN status INTEGER NOT NULL DEFAULT 2",
-            [],
-        );
-        let _ = conn.execute(
-            "ALTER TABLE local_messages ADD COLUMN local_ex TEXT NOT NULL DEFAULT ''",
-            [],
-        );
-        if conn
-            .execute(
-                "ALTER TABLE local_groups ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''",
-                [],
-            )
-            .is_ok()
-        {
-            let _ = conn.execute(
-                "DELETE FROM local_version_sync WHERE table_name = 'groups'",
-                [],
-            );
-        }
-        if conn
-            .execute(
-                "ALTER TABLE local_groups ADD COLUMN notification TEXT NOT NULL DEFAULT ''",
-                [],
-            )
-            .is_ok()
-        {
-            let _ = conn.execute(
-                "DELETE FROM local_version_sync WHERE table_name = 'groups'",
-                [],
-            );
-        }
+
+        run_migrations(&mut conn)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
+}
+
+const DB_SCHEMA_VERSION: i64 = 1;
+
+/// 基于 `PRAGMA user_version` 管理数据库版本迁移（未上线前以 v1 作为初始基线）
+fn run_migrations(conn: &mut Connection) -> Result<()> {
+    let current_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if current_version >= DB_SCHEMA_VERSION {
+        return Ok(());
+    }
+
+    let tx = conn.transaction()?;
+    if current_version < 1 {
+        // v1 基线表结构已由上方 CREATE TABLE IF NOT EXISTS 创建；
+        // 后续上线后的表结构变更请递增 DB_SCHEMA_VERSION 并追加 `if current_version < N { ... }`。
+    }
+    tx.execute_batch(&format!("PRAGMA user_version = {DB_SCHEMA_VERSION};"))?;
+    tx.commit()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -382,6 +346,12 @@ mod tests {
     #[test]
     fn conv_seq_upsert_and_get() {
         let db = LocalDb::open(":memory:").unwrap();
+        let user_ver: i64 = db
+            .lock_conn()
+            .unwrap()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(user_ver, DB_SCHEMA_VERSION);
         assert_eq!(db.get_conv_seq("si_u1_u2").unwrap(), 0);
         db.upsert_conv_seq("si_u1_u2", 15).unwrap();
         assert_eq!(db.get_conv_seq("si_u1_u2").unwrap(), 15);

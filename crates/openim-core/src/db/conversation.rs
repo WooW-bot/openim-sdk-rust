@@ -3,7 +3,27 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::message::group_at_type;
 
+use super::message::escape_like_pattern;
 use super::{LocalDb, StoredConversation};
+
+fn row_to_stored_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredConversation> {
+    Ok(StoredConversation {
+        conversation_id: row.get(0)?,
+        conversation_type: row.get(1)?,
+        peer_id: row.get(2)?,
+        latest_msg: row.get(3)?,
+        latest_msg_content_type: row.get(4)?,
+        latest_msg_send_time: row.get(5)?,
+        unread_count: row.get(6)?,
+        is_pinned: row.get::<_, i64>(7)? != 0,
+        recv_msg_opt: row.get(8)?,
+        draft_text: row.get(9)?,
+        draft_text_time: row.get(10)?,
+        is_private_chat: row.get::<_, i64>(11)? != 0,
+        burn_duration: row.get(12)?,
+        group_at_type: row.get(13)?,
+    })
+}
 
 impl LocalDb {
     pub fn upsert_conversation(&self, conv: &StoredConversation, unread_delta: i64) -> Result<()> {
@@ -58,24 +78,7 @@ impl LocalDb {
              WHERE is_hidden = 0
              ORDER BY is_pinned DESC, latest_msg_send_time DESC",
         )?;
-        let rows = stmt.query_map([], |row| {
-            Ok(StoredConversation {
-                conversation_id: row.get(0)?,
-                conversation_type: row.get(1)?,
-                peer_id: row.get(2)?,
-                latest_msg: row.get(3)?,
-                latest_msg_content_type: row.get(4)?,
-                latest_msg_send_time: row.get(5)?,
-                unread_count: row.get(6)?,
-                is_pinned: row.get::<_, i64>(7)? != 0,
-                recv_msg_opt: row.get(8)?,
-                draft_text: row.get(9)?,
-                draft_text_time: row.get(10)?,
-                is_private_chat: row.get::<_, i64>(11)? != 0,
-                burn_duration: row.get(12)?,
-                group_at_type: row.get(13)?,
-            })
-        })?;
+        let rows = stmt.query_map([], row_to_stored_conversation)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -170,17 +173,19 @@ impl LocalDb {
         Ok(())
     }
 
-    /// 彻底删除本地会话及其消息
+    /// 彻底删除本地会话及其消息（事务原子执行）
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute(
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
             "DELETE FROM local_conversations WHERE conversation_id = ?1",
             params![conversation_id],
         )?;
-        conn.execute(
+        tx.execute(
             "DELETE FROM local_messages WHERE conversation_id = ?1",
             params![conversation_id],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -263,24 +268,7 @@ impl LocalDb {
              ORDER BY is_pinned DESC, latest_msg_send_time DESC
              LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], |row| {
-            Ok(StoredConversation {
-                conversation_id: row.get(0)?,
-                conversation_type: row.get(1)?,
-                peer_id: row.get(2)?,
-                latest_msg: row.get(3)?,
-                latest_msg_content_type: row.get(4)?,
-                latest_msg_send_time: row.get(5)?,
-                unread_count: row.get(6)?,
-                is_pinned: row.get::<_, i64>(7)? != 0,
-                recv_msg_opt: row.get(8)?,
-                draft_text: row.get(9)?,
-                draft_text_time: row.get(10)?,
-                is_private_chat: row.get::<_, i64>(11)? != 0,
-                burn_duration: row.get(12)?,
-                group_at_type: row.get(13)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![count, offset], row_to_stored_conversation)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -330,24 +318,7 @@ impl LocalDb {
         let mut list = Vec::new();
         for cid in conversation_ids {
             let item = stmt
-                .query_row(params![cid], |row| {
-                    Ok(StoredConversation {
-                        conversation_id: row.get(0)?,
-                        conversation_type: row.get(1)?,
-                        peer_id: row.get(2)?,
-                        latest_msg: row.get(3)?,
-                        latest_msg_content_type: row.get(4)?,
-                        latest_msg_send_time: row.get(5)?,
-                        unread_count: row.get(6)?,
-                        is_pinned: row.get::<_, i64>(7)? != 0,
-                        recv_msg_opt: row.get(8)?,
-                        draft_text: row.get(9)?,
-                        draft_text_time: row.get(10)?,
-                        is_private_chat: row.get::<_, i64>(11)? != 0,
-                        burn_duration: row.get(12)?,
-                        group_at_type: row.get(13)?,
-                    })
-                })
+                .query_row(params![cid], row_to_stored_conversation)
                 .optional()?;
             if let Some(c) = item {
                 list.push(c);
@@ -368,37 +339,20 @@ impl LocalDb {
             .collect())
     }
 
-    /// 按关键词搜索本地会话（匹配 peer_id 或最新消息内容）
+    /// 按关键词搜索本地会话（匹配 peer_id 或最新消息内容，自动转义 LIKE 通配符）
     pub fn search_conversations(&self, keyword: &str) -> Result<Vec<StoredConversation>> {
         let conn = self.lock_conn()?;
-        let pattern = format!("%{keyword}%");
+        let pattern = escape_like_pattern(keyword);
         let mut stmt = conn.prepare(
             "SELECT conversation_id, conversation_type, peer_id, latest_msg,
                     latest_msg_content_type, latest_msg_send_time, unread_count,
                     is_pinned, recv_msg_opt, draft_text, draft_text_time,
                     is_private_chat, burn_duration, group_at_type
              FROM local_conversations
-             WHERE is_hidden = 0 AND (peer_id LIKE ?1 OR latest_msg LIKE ?1)
+             WHERE is_hidden = 0 AND (peer_id LIKE ?1 ESCAPE '\\' OR latest_msg LIKE ?1 ESCAPE '\\')
              ORDER BY is_pinned DESC, latest_msg_send_time DESC",
         )?;
-        let rows = stmt.query_map(params![pattern], |row| {
-            Ok(StoredConversation {
-                conversation_id: row.get(0)?,
-                conversation_type: row.get(1)?,
-                peer_id: row.get(2)?,
-                latest_msg: row.get(3)?,
-                latest_msg_content_type: row.get(4)?,
-                latest_msg_send_time: row.get(5)?,
-                unread_count: row.get(6)?,
-                is_pinned: row.get::<_, i64>(7)? != 0,
-                recv_msg_opt: row.get(8)?,
-                draft_text: row.get(9)?,
-                draft_text_time: row.get(10)?,
-                is_private_chat: row.get::<_, i64>(11)? != 0,
-                burn_duration: row.get(12)?,
-                group_at_type: row.get(13)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![pattern], row_to_stored_conversation)?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
