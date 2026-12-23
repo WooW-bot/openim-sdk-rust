@@ -10,8 +10,8 @@ use crate::db::{LocalDb, StoredMessage};
 use crate::http::OpenimHttpClient;
 
 use super::constants::{
-    ERR_CODE_TOKEN_EXPIRED_RANGE, REQ_KICK_ONLINE_MSG, REQ_PUSH_MSG, REQ_SEND_MSG,
-    REQ_SUB_USER_ONLINE_STATUS,
+    CONTENT_TYPE_NOTIFICATION_MIN, ERR_CODE_TOKEN_EXPIRED_RANGE, MSG_STATUS_SUCCEEDED,
+    REQ_KICK_ONLINE_MSG, REQ_PUSH_MSG, REQ_SEND_MSG, REQ_SUB_USER_ONLINE_STATUS,
 };
 use super::envelope::{SdkType, decode_ws_resp};
 use super::notification::handle_notification_msg;
@@ -77,65 +77,7 @@ pub(super) fn handle_binary_msg(
             Err(e) => log::warn!("decode UserSendMsgResp failed: {e}"),
         },
         REQ_PUSH_MSG => match PushMessages::decode(pb_bytes.as_slice()) {
-            Ok(push) => {
-                for (conv_id, pull) in &push.msgs {
-                    let persist_msgs: Vec<MsgData> =
-                        pull.msgs.iter().filter(|m| m.seq > 0).cloned().collect();
-                    if !persist_msgs.is_empty() {
-                        if let Err(e) = db.save_messages(conv_id, &persist_msgs) {
-                            log::error!("save push msgs failed: {e}");
-                        }
-                        if let Some(max_seq) = persist_msgs.iter().map(|m| m.seq).max() {
-                            let cur = db.get_conv_seq(conv_id).unwrap_or(0);
-                            if max_seq > cur {
-                                let _ = db.upsert_conv_seq(conv_id, max_seq);
-                            }
-                            update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs);
-                        }
-                    }
-                    for m in &pull.msgs {
-                        if m.content_type >= 1000 {
-                            handle_notification_msg(db, m, event_tx, self_user_id, http);
-                        }
-                        let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
-                            conversation_id: conv_id.clone(),
-                            seq: m.seq,
-                            server_msg_id: m.server_msg_id.clone(),
-                            client_msg_id: m.client_msg_id.clone(),
-                            send_id: m.send_id.clone(),
-                            content_type: m.content_type,
-                            content: String::from_utf8_lossy(&m.content).into_owned(),
-                            send_time: m.send_time,
-                            status: 2,
-                            local_ex: String::new(),
-                        }));
-                        log::debug!(
-                            "PushMsg [conv={conv_id} seq={}] from={} content={}",
-                            m.seq,
-                            m.send_id,
-                            String::from_utf8_lossy(&m.content)
-                        );
-                    }
-                }
-                for (conv_id, pull) in &push.notification_msgs {
-                    if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
-                        let cur = db.get_conv_seq(conv_id).unwrap_or(0);
-                        if max_seq > cur {
-                            let _ = db.upsert_conv_seq(conv_id, max_seq);
-                        }
-                    }
-                    for m in &pull.msgs {
-                        log::debug!(
-                            "PushNotify [conv={conv_id} seq={} ct={}] from={} content={}",
-                            m.seq,
-                            m.content_type,
-                            m.send_id,
-                            String::from_utf8_lossy(&m.content)
-                        );
-                        handle_notification_msg(db, m, event_tx, self_user_id, http);
-                    }
-                }
-            }
+            Ok(push) => handle_push_messages(&push, db, event_tx, self_user_id, http),
             Err(e) => log::warn!("decode PushMessages failed: {e}"),
         },
         REQ_SUB_USER_ONLINE_STATUS => match SubUserOnlineStatusTips::decode(pb_bytes.as_slice()) {
@@ -157,4 +99,74 @@ pub(super) fn handle_binary_msg(
         other => log::debug!("Unhandled req_identifier={other}"),
     }
     false
+}
+
+pub(super) fn advance_conv_seq(db: &LocalDb, conv_id: &str, msgs: &[MsgData]) {
+    let Some(max_seq) = msgs.iter().map(|m| m.seq).max() else {
+        return;
+    };
+    let cur = db.get_conv_seq(conv_id).unwrap_or(0);
+    if max_seq > cur
+        && let Err(e) = db.upsert_conv_seq(conv_id, max_seq)
+    {
+        log::error!("upsert_conv_seq failed (conv={conv_id}, seq={max_seq}): {e}");
+    }
+}
+
+fn handle_push_messages(
+    push: &PushMessages,
+    db: &Arc<LocalDb>,
+    event_tx: &broadcast::Sender<SdkEvent>,
+    self_user_id: &str,
+    http: Option<&OpenimHttpClient>,
+) {
+    for (conv_id, pull) in &push.msgs {
+        let persist_msgs: Vec<MsgData> = pull.msgs.iter().filter(|m| m.seq > 0).cloned().collect();
+        if !persist_msgs.is_empty() {
+            // 仅在消息落库成功后推进 conv_seq 与会话摘要，避免写失败时后续离线同步漏消息
+            match db.save_messages(conv_id, &persist_msgs) {
+                Ok(()) => {
+                    advance_conv_seq(db, conv_id, &persist_msgs);
+                    update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs);
+                }
+                Err(e) => log::error!("save push msgs failed (conv={conv_id}): {e}"),
+            }
+        }
+        for m in &pull.msgs {
+            if m.content_type >= CONTENT_TYPE_NOTIFICATION_MIN {
+                handle_notification_msg(db, m, event_tx, self_user_id, http);
+            }
+            let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
+                conversation_id: conv_id.clone(),
+                seq: m.seq,
+                server_msg_id: m.server_msg_id.clone(),
+                client_msg_id: m.client_msg_id.clone(),
+                send_id: m.send_id.clone(),
+                content_type: m.content_type,
+                content: String::from_utf8_lossy(&m.content).into_owned(),
+                send_time: m.send_time,
+                status: MSG_STATUS_SUCCEEDED,
+                local_ex: String::new(),
+            }));
+            log::debug!(
+                "PushMsg [conv={conv_id} seq={}] from={} content={}",
+                m.seq,
+                m.send_id,
+                String::from_utf8_lossy(&m.content)
+            );
+        }
+    }
+    for (conv_id, pull) in &push.notification_msgs {
+        advance_conv_seq(db, conv_id, &pull.msgs);
+        for m in &pull.msgs {
+            log::debug!(
+                "PushNotify [conv={conv_id} seq={} ct={}] from={} content={}",
+                m.seq,
+                m.content_type,
+                m.send_id,
+                String::from_utf8_lossy(&m.content)
+            );
+            handle_notification_msg(db, m, event_tx, self_user_id, http);
+        }
+    }
 }

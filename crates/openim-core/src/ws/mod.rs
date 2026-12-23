@@ -9,7 +9,7 @@ pub mod sync;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use openim_protocol::openim::sdkws::{
@@ -21,22 +21,20 @@ use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 
 use crate::db::{LocalDb, StoredMessage};
 use crate::http::{OpenimHttpClient, next_operation_id};
-use crate::message::content_type;
 pub use crate::types::{LoginStatus, Platform};
 
 use connection::{WS_BACKOFF_INITIAL, WsLoopCtx, build_ws_url, dial_ws};
 use constants::{
-    REQ_GET_NEWEST_SEQ, REQ_PULL_MSG_BY_SEQ_LIST, REQ_SET_BACKGROUND_STATUS,
-    REQ_SUB_USER_ONLINE_STATUS,
+    CONTENT_TYPE_NOTIFICATION_MIN, REQ_GET_NEWEST_SEQ, REQ_PULL_MSG_BY_SEQ_LIST,
+    REQ_SET_BACKGROUND_STATUS, REQ_SUB_USER_ONLINE_STATUS, WS_REQUEST_TIMEOUT,
 };
+use dispatch::advance_conv_seq;
 #[cfg(test)]
 use dispatch::handle_binary_msg;
 use envelope::{DecodedWsResp, encode_ws_req};
 pub use envelope::{GeneralWsReq, GeneralWsResp, SdkType};
 pub use send::next_client_msg_id;
-#[cfg(test)]
 use notification::handle_notification_msg;
-use notification::handle_revoke_notification;
 use sync::update_conv_from_msgs;
 pub use sync::{
     sync_all_caches, sync_conversations_cache, sync_friends_and_blacks, sync_group_members_cache,
@@ -108,7 +106,8 @@ pub struct WsClient {
     event_tx: broadcast::Sender<SdkEvent>,
     shutdown_tx: watch::Sender<bool>,
     reconnect_notify: Arc<Notify>,
-    online_statuses: Arc<Mutex<HashMap<String, Vec<i32>>>>,
+    online_statuses: OnlineStatusMap,
+    http: Option<OpenimHttpClient>,
 }
 
 /// 建立 WebSocket 连接（不绑定 HTTP 同步客户端）
@@ -171,7 +170,7 @@ pub async fn connect_with_sdk_type(
         token: token.to_string(),
         platform,
         sdk_type,
-        http,
+        http: http.clone(),
         pending: Arc::clone(&pending),
         db: Arc::clone(&db),
         event_tx: event_tx.clone(),
@@ -196,6 +195,7 @@ pub async fn connect_with_sdk_type(
         shutdown_tx,
         reconnect_notify,
         online_statuses,
+        http,
     })
 }
 
@@ -276,8 +276,8 @@ impl WsClient {
             return Err(e.into());
         }
 
-        // 3. 等待回包（最多等 10 秒）
-        let resp = match tokio::time::timeout(Duration::from_secs(10), resp_rx).await {
+        // 3. 等待回包（超时见 WS_REQUEST_TIMEOUT）
+        let resp = match tokio::time::timeout(WS_REQUEST_TIMEOUT, resp_rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => {
                 self.pending.lock().unwrap().remove(&msg_incr);
@@ -302,8 +302,10 @@ impl WsClient {
         start_seq: i64,
         count: i64,
     ) -> Result<Vec<StoredMessage>> {
-        if start_seq <= 0 {
-            let _ = self.sync_messages().await;
+        if start_seq <= 0
+            && let Err(e) = self.sync_messages().await
+        {
+            log::warn!("sync_messages before get_history_messages_with_pull failed: {e}");
         }
         let local = self
             .db
@@ -360,19 +362,17 @@ impl WsClient {
         if user_ids.is_empty() {
             return Ok(());
         }
-        {
-            let mut map = self.online_statuses.lock().unwrap();
-            for uid in &user_ids {
-                map.remove(uid);
-            }
-        }
         let req = SubUserOnlineStatus {
             subscribe_user_id: Vec::new(),
-            unsubscribe_user_id: user_ids,
+            unsubscribe_user_id: user_ids.clone(),
         };
         let _ = self
             .send_ws_request(REQ_SUB_USER_ONLINE_STATUS, req.encode_to_vec())
             .await?;
+        let mut map = self.online_statuses.lock().unwrap();
+        for uid in &user_ids {
+            map.remove(uid);
+        }
         Ok(())
     }
 
@@ -435,19 +435,35 @@ impl WsClient {
                 continue;
             }
             self.db.save_messages(conv_id, &pull.msgs)?;
-            if let Some(max_seq) = pull.msgs.iter().map(|m| m.seq).max() {
-                let cur = self.db.get_conv_seq(conv_id)?;
-                if max_seq > cur {
-                    self.db.upsert_conv_seq(conv_id, max_seq)?;
-                }
-                update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
-                for m in &pull.msgs {
-                    if m.content_type == content_type::REVOKE_NOTIFICATION {
-                        handle_revoke_notification(&self.db, m, None);
-                    }
+            advance_conv_seq(&self.db, conv_id, &pull.msgs);
+            update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
+            for m in &pull.msgs {
+                if m.content_type >= CONTENT_TYPE_NOTIFICATION_MIN {
+                    handle_notification_msg(
+                        &self.db,
+                        m,
+                        &self.event_tx,
+                        &self.user_id,
+                        self.http.as_ref(),
+                    );
                 }
             }
             total += pull.msgs.len();
+        }
+        for (conv_id, pull) in &pulled.notification_msgs {
+            if pull.msgs.is_empty() {
+                continue;
+            }
+            advance_conv_seq(&self.db, conv_id, &pull.msgs);
+            for m in &pull.msgs {
+                handle_notification_msg(
+                    &self.db,
+                    m,
+                    &self.event_tx,
+                    &self.user_id,
+                    self.http.as_ref(),
+                );
+            }
         }
         Ok(total)
     }
@@ -456,6 +472,7 @@ impl WsClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::message::content_type;
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use openim_protocol::openim::sdkws::{MsgData, PushMessages};

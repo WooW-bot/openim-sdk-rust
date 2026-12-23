@@ -15,7 +15,9 @@ use crate::message::{
     content_type,
 };
 
-use super::constants::REQ_SEND_MSG;
+use super::constants::{
+    MSG_FROM_USER, REQ_SEND_MSG, SESSION_TYPE_READ_GROUP, SESSION_TYPE_SINGLE,
+};
 use super::{OfflinePushParam, WsClient};
 
 static CLIENT_MSG_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -60,12 +62,12 @@ impl WsClient {
         }
         let msg = MsgData {
             send_id: self.user_id.clone(),
-            recv_id: if session_type == 1 {
+            recv_id: if session_type == SESSION_TYPE_SINGLE {
                 target_id.to_string()
             } else {
                 String::new()
             },
-            group_id: if session_type != 1 {
+            group_id: if session_type != SESSION_TYPE_SINGLE {
                 target_id.to_string()
             } else {
                 String::new()
@@ -73,7 +75,7 @@ impl WsClient {
             client_msg_id: client_msg_id.to_string(),
             sender_platform_id: self.platform as i32,
             session_type,
-            msg_from: 100,
+            msg_from: MSG_FROM_USER,
             content_type: ct,
             content,
             send_time: now_ms,
@@ -122,7 +124,7 @@ impl WsClient {
         let elem = TextElem {
             content: text.to_string(),
         };
-        self.send_msg_data(1, recv_id, content_type::TEXT, &elem)
+        self.send_msg_data(SESSION_TYPE_SINGLE, recv_id, content_type::TEXT, &elem)
             .await
     }
 
@@ -135,7 +137,7 @@ impl WsClient {
         let elem = TextElem {
             content: text.to_string(),
         };
-        self.send_msg_data(3, group_id, content_type::TEXT, &elem)
+        self.send_msg_data(SESSION_TYPE_READ_GROUP, group_id, content_type::TEXT, &elem)
             .await
     }
 
@@ -208,7 +210,7 @@ impl WsClient {
         group_id: &str,
         elem: &AtTextElem,
     ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(3, group_id, content_type::AT_TEXT, elem)
+        self.send_msg_data(SESSION_TYPE_READ_GROUP, group_id, content_type::AT_TEXT, elem)
             .await
     }
 
@@ -254,7 +256,7 @@ impl WsClient {
         let elem = TypingElem {
             msg_tips: msg_tips.to_string(),
         };
-        self.send_msg_data(1, recv_id, content_type::TYPING, &elem)
+        self.send_msg_data(SESSION_TYPE_SINGLE, recv_id, content_type::TYPING, &elem)
             .await
     }
 

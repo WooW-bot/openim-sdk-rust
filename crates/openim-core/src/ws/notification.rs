@@ -4,40 +4,86 @@ use openim_protocol::openim::sdkws::MsgData;
 use serde::Deserialize;
 use tokio::sync::broadcast;
 
-use crate::db::{LocalDb, StoredGroup};
+use crate::db::{LocalDb, StoredBlack, StoredFriend, StoredGroup};
 use crate::http::OpenimHttpClient;
 use crate::message::content_type;
 
 use super::SdkEvent;
+use super::constants::{
+    FRIEND_NOTIFICATION_RANGE, FRIEND_RELATION_NOTIFICATION_RANGE,
+    FRIEND_REQUEST_NOTIFICATION_RANGE, NOTIFY_CONVERSATION_REFRESH,
+};
 use super::sync::{sync_conversations_cache, sync_friends_and_blacks, sync_groups_cache};
+
+#[derive(Deserialize)]
+struct NotifyWrapper {
+    #[serde(default)]
+    detail: String,
+}
+
+#[derive(Deserialize)]
+struct ConvIdTips {
+    #[serde(rename = "conversationID", default)]
+    conversation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeTips {
+    #[serde(rename = "conversationID")]
+    conversation_id: String,
+    seq: i64,
+    #[serde(rename = "revokerUserID", default)]
+    revoker_user_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarkAsReadTips {
+    #[serde(rename = "markAsReadUserID", default)]
+    mark_as_read_user_id: String,
+    #[serde(rename = "conversationID", default)]
+    conversation_id: String,
+    #[serde(default)]
+    seqs: Vec<i64>,
+    #[serde(default)]
+    has_read_seq: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamTips {
+    #[serde(rename = "conversationID", default)]
+    conversation_id: String,
+    #[serde(rename = "clientMsgID", default)]
+    client_msg_id: String,
+    #[serde(default)]
+    start_index: i64,
+    #[serde(default)]
+    packets: Vec<String>,
+    #[serde(default)]
+    end: bool,
+}
 
 pub(super) fn handle_revoke_notification(
     db: &LocalDb,
     m: &MsgData,
     event_tx: Option<&broadcast::Sender<SdkEvent>>,
 ) {
-    #[derive(Deserialize)]
-    struct NotifyWrapper {
-        detail: String,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct RevokeTips {
-        #[serde(rename = "conversationID")]
-        conversation_id: String,
-        seq: i64,
-        #[serde(rename = "revokerUserID", default)]
-        revoker_user_id: String,
-    }
-
     match serde_json::from_slice::<NotifyWrapper>(&m.content) {
         Ok(wrapper) => match serde_json::from_str::<RevokeTips>(&wrapper.detail) {
             Ok(tips) => {
-                let _ = db.mark_message_revoked(
+                if let Err(e) = db.mark_message_revoked(
                     &tips.conversation_id,
                     tips.seq,
                     &tips.revoker_user_id,
-                );
+                ) {
+                    log::error!(
+                        "mark_message_revoked failed (conv={}, seq={}): {e}",
+                        tips.conversation_id,
+                        tips.seq
+                    );
+                }
                 if let Some(tx) = event_tx {
                     let _ = tx.send(SdkEvent::MsgRevoked {
                         conversation_id: tips.conversation_id,
@@ -61,17 +107,6 @@ pub(super) fn handle_notification_msg(
     self_user_id: &str,
     http: Option<&OpenimHttpClient>,
 ) {
-    #[derive(Deserialize)]
-    struct NotifyWrapper {
-        #[serde(default)]
-        detail: String,
-    }
-    #[derive(Deserialize)]
-    struct ConvIdTips {
-        #[serde(rename = "conversationID", default)]
-        conversation_id: String,
-    }
-
     let ct = m.content_type;
     if ct == content_type::REVOKE_NOTIFICATION {
         handle_revoke_notification(db, m, Some(event_tx));
@@ -83,369 +118,432 @@ pub(super) fn handle_notification_msg(
         .unwrap_or_else(|_| String::from_utf8_lossy(&m.content).into_owned());
 
     if ct == content_type::HAS_READ_RECEIPT || ct == content_type::SIGNAL_HAS_READ_RECEIPT {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct MarkAsReadTips {
-            #[serde(rename = "markAsReadUserID", default)]
-            mark_as_read_user_id: String,
-            #[serde(rename = "conversationID", default)]
-            conversation_id: String,
-            #[serde(default)]
-            seqs: Vec<i64>,
-            #[serde(default)]
-            has_read_seq: i64,
-        }
-        if let Ok(tips) = serde_json::from_str::<MarkAsReadTips>(&detail)
-            && !tips.conversation_id.is_empty()
-                && tips.conversation_id.starts_with("si_")
-                && tips.mark_as_read_user_id != self_user_id
-            {
-                let msg_ids = db
-                    .mark_messages_read_local(
-                        &tips.conversation_id,
-                        Some(self_user_id),
-                        tips.has_read_seq,
-                        &tips.seqs,
-                    )
-                    .unwrap_or_default();
-                let enriched = serde_json::json!({
-                    "markAsReadUserID": tips.mark_as_read_user_id,
-                    "conversationID": tips.conversation_id,
-                    "seqs": tips.seqs,
-                    "hasReadSeq": tips.has_read_seq,
-                    "msgIDList": msg_ids,
-                })
-                .to_string();
-                let _ = event_tx.send(SdkEvent::Notification {
-                    content_type: ct,
-                    detail: enriched,
-                });
-            }
+        handle_read_receipt(db, ct, &detail, self_user_id, event_tx);
+    } else if ct == content_type::CONVERSATION_CHANGE {
+        handle_conversation_change(db, ct, detail, self_user_id, event_tx, http);
+    } else if ct == content_type::CLEAR_CONVERSATION {
+        handle_clear_conversation(db, ct, detail, event_tx);
+    } else if FRIEND_NOTIFICATION_RANGE.contains(&ct) {
+        handle_friend_notification(db, ct, detail, self_user_id, event_tx, http);
+    } else if content_type::is_group_notification(ct) {
+        handle_group_notification(db, ct, detail, self_user_id, event_tx, http);
+    } else if ct == content_type::STREAM_MSG_NOTIFICATION {
+        handle_stream_msg(&detail, event_tx);
+    } else {
+        let _ = event_tx.send(SdkEvent::Notification {
+            content_type: ct,
+            detail,
+        });
+    }
+}
+
+fn handle_read_receipt(
+    db: &LocalDb,
+    ct: i32,
+    detail: &str,
+    self_user_id: &str,
+    event_tx: &broadcast::Sender<SdkEvent>,
+) {
+    let Ok(tips) = serde_json::from_str::<MarkAsReadTips>(detail) else {
+        return;
+    };
+    if tips.conversation_id.is_empty()
+        || !tips.conversation_id.starts_with("si_")
+        || tips.mark_as_read_user_id == self_user_id
+    {
         return;
     }
-
-    if ct == content_type::CONVERSATION_CHANGE {
-        if let Some(client) = http.cloned() {
-            let db_clone = Arc::clone(db);
-            let uid = self_user_id.to_string();
-            let tx = event_tx.clone();
-            tokio::spawn(async move {
-                if let Err(e) = sync_conversations_cache(&client, &db_clone, &uid).await {
-                    log::warn!("sync_conversations_cache on notification(1300) failed: {e}");
-                }
-                let _ = tx.send(SdkEvent::Notification {
-                    content_type: ct,
-                    detail,
-                });
-            });
-        } else {
-            let _ = event_tx.send(SdkEvent::Notification {
-                content_type: ct,
-                detail,
-            });
+    let msg_ids = match db.mark_messages_read_local(
+        &tips.conversation_id,
+        Some(self_user_id),
+        tips.has_read_seq,
+        &tips.seqs,
+    ) {
+        Ok(ids) => ids,
+        Err(e) => {
+            log::error!(
+                "mark_messages_read_local failed (conv={}): {e}",
+                tips.conversation_id
+            );
+            Vec::new()
         }
-        return;
-    }
+    };
+    let enriched = serde_json::json!({
+        "markAsReadUserID": tips.mark_as_read_user_id,
+        "conversationID": tips.conversation_id,
+        "seqs": tips.seqs,
+        "hasReadSeq": tips.has_read_seq,
+        "msgIDList": msg_ids,
+    })
+    .to_string();
+    let _ = event_tx.send(SdkEvent::Notification {
+        content_type: ct,
+        detail: enriched,
+    });
+}
 
-    if ct == content_type::CLEAR_CONVERSATION {
-        if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail)
-            && !tips.conversation_id.is_empty() {
-                let _ = db.clear_conversation_messages(&tips.conversation_id);
-            }
+fn handle_conversation_change(
+    db: &Arc<LocalDb>,
+    ct: i32,
+    detail: String,
+    self_user_id: &str,
+    event_tx: &broadcast::Sender<SdkEvent>,
+    http: Option<&OpenimHttpClient>,
+) {
+    let Some(client) = http.cloned() else {
         let _ = event_tx.send(SdkEvent::Notification {
             content_type: ct,
             detail,
         });
         return;
-    }
-
-    if (1201..=1210).contains(&ct) {
-        if let Some(client) = http.cloned() {
-            let db_clone = Arc::clone(db);
-            let uid = self_user_id.to_string();
-            let tx = event_tx.clone();
-            tokio::spawn(async move {
-                if let Err(e) = sync_friends_and_blacks(&client, &db_clone, &uid).await {
-                    log::warn!("sync_friends_and_blacks on notification({ct}) failed: {e}");
-                }
-                let mut emitted_details: Vec<String> = Vec::new();
-                if (1201..=1203).contains(&ct) {
-                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail)
-                        && let Some(req) = v.get("request").filter(|r| r.is_object()) {
-                            emitted_details.push(req.to_string());
-                        }
-                } else if (1204..=1210).contains(&ct)
-                    && let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail) {
-                        let target_uids: Vec<String> = if ct == content_type::FRIEND_INFO_UPDATED {
-                            v.get("userID")
-                                .and_then(|s| s.as_str())
-                                .map(|s| vec![s.to_string()])
-                                .unwrap_or_default()
-                        } else if ct == content_type::FRIENDS_INFO_UPDATE {
-                            v.get("friendIDs")
-                                .and_then(|arr| arr.as_array())
-                                .map(|arr| {
-                                    arr.iter()
-                                        .filter_map(|item| item.as_str().map(str::to_string))
-                                        .collect()
-                                })
-                                .unwrap_or_default()
-                        } else {
-                            let from_uid = v
-                                .get("fromToUserID")
-                                .and_then(|ft| ft.get("fromUserID"))
-                                .and_then(|s| s.as_str())
-                                .unwrap_or_default();
-                            let to_uid = v
-                                .get("fromToUserID")
-                                .and_then(|ft| ft.get("toUserID"))
-                                .and_then(|s| s.as_str())
-                                .unwrap_or_default();
-                            let peer = if !to_uid.is_empty() && to_uid != uid {
-                                to_uid
-                            } else {
-                                from_uid
-                            };
-                            if peer.is_empty() {
-                                Vec::new()
-                            } else {
-                                vec![peer.to_string()]
-                            }
-                        };
-                        let friends = db_clone.list_friends().unwrap_or_default();
-                        let blacks = if ct == content_type::BLACK_ADDED {
-                            db_clone.list_blacks().unwrap_or_default()
-                        } else {
-                            Vec::new()
-                        };
-                        for target in target_uids
-                            .into_iter()
-                            .filter(|s| !s.is_empty() && s != &uid)
-                        {
-                            if ct == content_type::BLACK_ADDED {
-                                if let Some(b) = blacks.iter().find(|b| b.user_id == target) {
-                                    emitted_details.push(
-                                        serde_json::json!({
-                                            "userID": b.user_id,
-                                            "nickname": b.nickname,
-                                            "faceURL": b.face_url,
-                                            "createTime": b.create_time,
-                                        })
-                                        .to_string(),
-                                    );
-                                } else {
-                                    emitted_details.push(
-                                        serde_json::json!({ "userID": target }).to_string(),
-                                    );
-                                }
-                            } else if ct == content_type::FRIEND_DELETED
-                                || ct == content_type::BLACK_DELETED
-                            {
-                                emitted_details.push(
-                                    serde_json::json!({ "userID": target }).to_string(),
-                                );
-                            } else if let Some(f) = friends.iter().find(|f| f.user_id == target) {
-                                emitted_details.push(
-                                    serde_json::json!({
-                                        "userID": f.user_id,
-                                        "nickname": f.nickname,
-                                        "faceURL": f.face_url,
-                                        "remark": f.remark,
-                                    })
-                                    .to_string(),
-                                );
-                            } else {
-                                emitted_details
-                                    .push(serde_json::json!({ "userID": target }).to_string());
-                            }
-
-                            if ct != content_type::BLACK_ADDED && ct != content_type::BLACK_DELETED
-                            {
-                                let conv_id = if uid <= target {
-                                    format!("si_{uid}_{target}")
-                                } else {
-                                    format!("si_{target}_{uid}")
-                                };
-                                if let Ok(convs) = db_clone
-                                    .get_multiple_conversation(std::slice::from_ref(&conv_id))
-                                    && !convs.is_empty() {
-                                        let _ = tx.send(SdkEvent::Notification {
-                                            content_type: 1,
-                                            detail: conv_id,
-                                        });
-                                    }
-                            }
-                        }
-                    }
-                if emitted_details.is_empty() {
-                    let _ = tx.send(SdkEvent::FriendChanged {
-                        content_type: ct,
-                        detail,
-                    });
-                } else {
-                    for emitted_detail in emitted_details {
-                        let _ = tx.send(SdkEvent::FriendChanged {
-                            content_type: ct,
-                            detail: emitted_detail,
-                        });
-                    }
-                }
-            });
-        } else {
-            let _ = event_tx.send(SdkEvent::FriendChanged {
-                content_type: ct,
-                detail,
-            });
+    };
+    let db_clone = Arc::clone(db);
+    let uid = self_user_id.to_string();
+    let tx = event_tx.clone();
+    tokio::spawn(async move {
+        if let Err(e) = sync_conversations_cache(&client, &db_clone, &uid).await {
+            log::warn!("sync_conversations_cache on notification({ct}) failed: {e}");
         }
-        return;
-    }
+        let _ = tx.send(SdkEvent::Notification {
+            content_type: ct,
+            detail,
+        });
+    });
+}
 
-    if content_type::is_group_notification(ct) {
-        if let Some(client) = http.cloned() {
-            let db_clone = Arc::clone(db);
-            let uid = self_user_id.to_string();
-            let tx = event_tx.clone();
-            tokio::spawn(async move {
-                if let Err(e) = sync_groups_cache(&client, &db_clone, &uid).await {
-                    log::warn!("sync_groups_cache on notification({ct}) failed: {e}");
-                }
-                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&detail)
-                    && let Some(g) = v.get("group").filter(|g| g.is_object()) {
-                        let gid = g
-                            .get("groupID")
-                            .and_then(|s| s.as_str())
-                            .unwrap_or_default()
-                            .to_string();
-                        if !gid.is_empty() {
-                            let self_left_group = ct == content_type::GROUP_DISMISSED
-                                || (ct == content_type::MEMBER_QUIT
-                                    && v.get("quitUser")
-                                        .and_then(|u| u.get("userID"))
-                                        .and_then(|s| s.as_str())
-                                        == Some(uid.as_str()))
-                                || (ct == content_type::MEMBER_KICKED
-                                    && v.get("kickedUserList")
-                                        .and_then(|arr| arr.as_array())
-                                        .map(|arr| {
-                                            arr.iter().any(|u| {
-                                                u.get("userID").and_then(|s| s.as_str())
-                                                    == Some(uid.as_str())
-                                            })
-                                        })
-                                        .unwrap_or(false));
-                            if self_left_group {
-                                let _ = db_clone.delete_groups(std::slice::from_ref(&gid));
-                            } else {
-                                let stored = StoredGroup {
-                                    group_id: gid,
-                                    group_name: g
-                                        .get("groupName")
-                                        .and_then(|s| s.as_str())
-                                        .unwrap_or_default()
-                                        .to_string(),
-                                    face_url: g
-                                        .get("faceURL")
-                                        .and_then(|s| s.as_str())
-                                        .unwrap_or_default()
-                                        .to_string(),
-                                    member_count: g
-                                        .get("memberCount")
-                                        .and_then(|n| n.as_u64())
-                                        .unwrap_or(0)
-                                        as u32,
-                                    owner_user_id: g
-                                        .get("ownerUserID")
-                                        .and_then(|s| s.as_str())
-                                        .unwrap_or_default()
-                                        .to_string(),
-                                    notification: g
-                                        .get("notification")
-                                        .and_then(|s| s.as_str())
-                                        .unwrap_or_default()
-                                        .to_string(),
-                                };
-                                let _ = db_clone.upsert_groups(&[stored]);
-                            }
-                            if matches!(
-                                ct,
-                                content_type::MEMBER_QUIT
-                                    | content_type::GROUP_OWNER_TRANSFERRED
-                                    | content_type::MEMBER_KICKED
-                                    | content_type::MEMBER_INVITED
-                                    | content_type::MEMBER_ENTER
-                            ) {
-                                let _ = tx.send(SdkEvent::GroupChanged {
-                                    content_type: content_type::GROUP_INFO_SET,
-                                    detail: g.to_string(),
-                                });
-                            }
-                        }
-                    }
-                let (emitted_details, conv_ids) =
-                    normalize_group_event_details(ct, &detail, &db_clone);
-                for cid in conv_ids {
-                    if let Ok(convs) = db_clone.get_multiple_conversation(std::slice::from_ref(&cid))
-                        && !convs.is_empty() {
-                            let _ = tx.send(SdkEvent::Notification {
-                                content_type: 1,
-                                detail: cid,
-                            });
-                        }
-                }
-                if emitted_details.is_empty() {
-                    let _ = tx.send(SdkEvent::GroupChanged {
-                        content_type: ct,
-                        detail,
-                    });
-                } else {
-                    for emitted_detail in emitted_details {
-                        let _ = tx.send(SdkEvent::GroupChanged {
-                            content_type: ct,
-                            detail: emitted_detail,
-                        });
-                    }
-                }
-            });
-        } else {
-            let _ = event_tx.send(SdkEvent::GroupChanged {
-                content_type: ct,
-                detail,
-            });
-        }
-        return;
+fn handle_clear_conversation(
+    db: &LocalDb,
+    ct: i32,
+    detail: String,
+    event_tx: &broadcast::Sender<SdkEvent>,
+) {
+    if let Ok(tips) = serde_json::from_str::<ConvIdTips>(&detail)
+        && !tips.conversation_id.is_empty()
+        && let Err(e) = db.clear_conversation_messages(&tips.conversation_id)
+    {
+        log::error!(
+            "clear_conversation_messages failed (conv={}): {e}",
+            tips.conversation_id
+        );
     }
-
-    if ct == content_type::STREAM_MSG_NOTIFICATION {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct StreamTips {
-            #[serde(rename = "conversationID", default)]
-            conversation_id: String,
-            #[serde(rename = "clientMsgID", default)]
-            client_msg_id: String,
-            #[serde(default)]
-            start_index: i64,
-            #[serde(default)]
-            packets: Vec<String>,
-            #[serde(default)]
-            end: bool,
-        }
-        if let Ok(tips) = serde_json::from_str::<StreamTips>(&detail) {
-            let _ = event_tx.send(SdkEvent::StreamMsg {
-                conversation_id: tips.conversation_id,
-                client_msg_id: tips.client_msg_id,
-                start_index: tips.start_index,
-                packets: tips.packets,
-                end: tips.end,
-            });
-        }
-        return;
-    }
-
     let _ = event_tx.send(SdkEvent::Notification {
         content_type: ct,
         detail,
     });
+}
+
+fn handle_friend_notification(
+    db: &Arc<LocalDb>,
+    ct: i32,
+    detail: String,
+    self_user_id: &str,
+    event_tx: &broadcast::Sender<SdkEvent>,
+    http: Option<&OpenimHttpClient>,
+) {
+    let Some(client) = http.cloned() else {
+        let _ = event_tx.send(SdkEvent::FriendChanged {
+            content_type: ct,
+            detail,
+        });
+        return;
+    };
+    let db_clone = Arc::clone(db);
+    let uid = self_user_id.to_string();
+    let tx = event_tx.clone();
+    tokio::spawn(async move {
+        if let Err(e) = sync_friends_and_blacks(&client, &db_clone, &uid).await {
+            log::warn!("sync_friends_and_blacks on notification({ct}) failed: {e}");
+        }
+        let emitted_details = collect_friend_event_details(ct, &detail, &uid, &db_clone, &tx);
+        if emitted_details.is_empty() {
+            let _ = tx.send(SdkEvent::FriendChanged {
+                content_type: ct,
+                detail,
+            });
+        } else {
+            for emitted_detail in emitted_details {
+                let _ = tx.send(SdkEvent::FriendChanged {
+                    content_type: ct,
+                    detail: emitted_detail,
+                });
+            }
+        }
+    });
+}
+
+fn collect_friend_event_details(
+    ct: i32,
+    detail: &str,
+    uid: &str,
+    db: &LocalDb,
+    tx: &broadcast::Sender<SdkEvent>,
+) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(detail) else {
+        return Vec::new();
+    };
+    if FRIEND_REQUEST_NOTIFICATION_RANGE.contains(&ct) {
+        return v
+            .get("request")
+            .filter(|r| r.is_object())
+            .map(|req| vec![req.to_string()])
+            .unwrap_or_default();
+    }
+    if !FRIEND_RELATION_NOTIFICATION_RANGE.contains(&ct) {
+        return Vec::new();
+    }
+
+    let target_uids = extract_friend_target_uids(ct, &v, uid);
+    let friends = db.list_friends().unwrap_or_default();
+    let blacks = if ct == content_type::BLACK_ADDED {
+        db.list_blacks().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    let mut emitted_details = Vec::new();
+    for target in target_uids
+        .into_iter()
+        .filter(|s| !s.is_empty() && s != uid)
+    {
+        emitted_details.push(build_friend_event_detail(ct, &target, &friends, &blacks));
+        if ct != content_type::BLACK_ADDED && ct != content_type::BLACK_DELETED {
+            let conv_id = if uid <= target.as_str() {
+                format!("si_{uid}_{target}")
+            } else {
+                format!("si_{target}_{uid}")
+            };
+            if let Ok(convs) = db.get_multiple_conversation(std::slice::from_ref(&conv_id))
+                && !convs.is_empty()
+            {
+                let _ = tx.send(SdkEvent::Notification {
+                    content_type: NOTIFY_CONVERSATION_REFRESH,
+                    detail: conv_id,
+                });
+            }
+        }
+    }
+    emitted_details
+}
+
+fn extract_friend_target_uids(ct: i32, v: &serde_json::Value, uid: &str) -> Vec<String> {
+    if ct == content_type::FRIEND_INFO_UPDATED {
+        return v
+            .get("userID")
+            .and_then(|s| s.as_str())
+            .map(|s| vec![s.to_string()])
+            .unwrap_or_default();
+    }
+    if ct == content_type::FRIENDS_INFO_UPDATE {
+        return v
+            .get("friendIDs")
+            .and_then(|arr| arr.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+    }
+    let from_uid = v
+        .get("fromToUserID")
+        .and_then(|ft| ft.get("fromUserID"))
+        .and_then(|s| s.as_str())
+        .unwrap_or_default();
+    let to_uid = v
+        .get("fromToUserID")
+        .and_then(|ft| ft.get("toUserID"))
+        .and_then(|s| s.as_str())
+        .unwrap_or_default();
+    let peer = if !to_uid.is_empty() && to_uid != uid {
+        to_uid
+    } else {
+        from_uid
+    };
+    if peer.is_empty() {
+        Vec::new()
+    } else {
+        vec![peer.to_string()]
+    }
+}
+
+fn build_friend_event_detail(
+    ct: i32,
+    target: &str,
+    friends: &[StoredFriend],
+    blacks: &[StoredBlack],
+) -> String {
+    if ct == content_type::BLACK_ADDED {
+        if let Some(b) = blacks.iter().find(|b| b.user_id == target) {
+            return serde_json::json!({
+                "userID": b.user_id,
+                "nickname": b.nickname,
+                "faceURL": b.face_url,
+                "createTime": b.create_time,
+            })
+            .to_string();
+        }
+        return serde_json::json!({ "userID": target }).to_string();
+    }
+    if ct == content_type::FRIEND_DELETED || ct == content_type::BLACK_DELETED {
+        return serde_json::json!({ "userID": target }).to_string();
+    }
+    if let Some(f) = friends.iter().find(|f| f.user_id == target) {
+        return serde_json::json!({
+            "userID": f.user_id,
+            "nickname": f.nickname,
+            "faceURL": f.face_url,
+            "remark": f.remark,
+        })
+        .to_string();
+    }
+    serde_json::json!({ "userID": target }).to_string()
+}
+
+fn handle_group_notification(
+    db: &Arc<LocalDb>,
+    ct: i32,
+    detail: String,
+    self_user_id: &str,
+    event_tx: &broadcast::Sender<SdkEvent>,
+    http: Option<&OpenimHttpClient>,
+) {
+    let Some(client) = http.cloned() else {
+        let _ = event_tx.send(SdkEvent::GroupChanged {
+            content_type: ct,
+            detail,
+        });
+        return;
+    };
+    let db_clone = Arc::clone(db);
+    let uid = self_user_id.to_string();
+    let tx = event_tx.clone();
+    tokio::spawn(async move {
+        // 先用通知快照乐观更新本地，再同步服务端最新数据覆盖，避免延迟通知覆盖新状态
+        let extra_group_info = apply_group_notification_snapshot(ct, &detail, &uid, &db_clone);
+        if let Err(e) = sync_groups_cache(&client, &db_clone, &uid).await {
+            log::warn!("sync_groups_cache on notification({ct}) failed: {e}");
+        }
+        if let Some(group_json) = extra_group_info {
+            let _ = tx.send(SdkEvent::GroupChanged {
+                content_type: content_type::GROUP_INFO_SET,
+                detail: group_json,
+            });
+        }
+
+        let (emitted_details, conv_ids) = normalize_group_event_details(ct, &detail, &db_clone);
+        for cid in conv_ids {
+            if let Ok(convs) = db_clone.get_multiple_conversation(std::slice::from_ref(&cid))
+                && !convs.is_empty()
+            {
+                let _ = tx.send(SdkEvent::Notification {
+                    content_type: NOTIFY_CONVERSATION_REFRESH,
+                    detail: cid,
+                });
+            }
+        }
+        if emitted_details.is_empty() {
+            let _ = tx.send(SdkEvent::GroupChanged {
+                content_type: ct,
+                detail,
+            });
+        } else {
+            for emitted_detail in emitted_details {
+                let _ = tx.send(SdkEvent::GroupChanged {
+                    content_type: ct,
+                    detail: emitted_detail,
+                });
+            }
+        }
+    });
+}
+
+fn apply_group_notification_snapshot(
+    ct: i32,
+    detail: &str,
+    uid: &str,
+    db: &LocalDb,
+) -> Option<String> {
+    let v = serde_json::from_str::<serde_json::Value>(detail).ok()?;
+    let g = v.get("group").filter(|g| g.is_object())?;
+    let gid = g
+        .get("groupID")
+        .and_then(|s| s.as_str())
+        .unwrap_or_default()
+        .to_string();
+    if gid.is_empty() {
+        return None;
+    }
+
+    let self_left_group = ct == content_type::GROUP_DISMISSED
+        || (ct == content_type::MEMBER_QUIT
+            && v.get("quitUser")
+                .and_then(|u| u.get("userID"))
+                .and_then(|s| s.as_str())
+                == Some(uid))
+        || (ct == content_type::MEMBER_KICKED
+            && v.get("kickedUserList")
+                .and_then(|arr| arr.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .any(|u| u.get("userID").and_then(|s| s.as_str()) == Some(uid))
+                })
+                .unwrap_or(false));
+
+    if self_left_group {
+        if let Err(e) = db.delete_groups(std::slice::from_ref(&gid)) {
+            log::error!("delete_groups failed (group={gid}): {e}");
+        }
+    } else {
+        let stored = StoredGroup {
+            group_id: gid.clone(),
+            group_name: g
+                .get("groupName")
+                .and_then(|s| s.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            face_url: g
+                .get("faceURL")
+                .and_then(|s| s.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            member_count: g.get("memberCount").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+            owner_user_id: g
+                .get("ownerUserID")
+                .and_then(|s| s.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            notification: g
+                .get("notification")
+                .and_then(|s| s.as_str())
+                .unwrap_or_default()
+                .to_string(),
+        };
+        if let Err(e) = db.upsert_groups(&[stored]) {
+            log::error!("upsert_groups failed (group={gid}): {e}");
+        }
+    }
+
+    matches!(
+        ct,
+        content_type::MEMBER_QUIT
+            | content_type::GROUP_OWNER_TRANSFERRED
+            | content_type::MEMBER_KICKED
+            | content_type::MEMBER_INVITED
+            | content_type::MEMBER_ENTER
+    )
+    .then(|| g.to_string())
+}
+
+fn handle_stream_msg(detail: &str, event_tx: &broadcast::Sender<SdkEvent>) {
+    if let Ok(tips) = serde_json::from_str::<StreamTips>(detail) {
+        let _ = event_tx.send(SdkEvent::StreamMsg {
+            conversation_id: tips.conversation_id,
+            client_msg_id: tips.client_msg_id,
+            start_index: tips.start_index,
+            packets: tips.packets,
+            end: tips.end,
+        });
+    }
 }
 
 fn normalize_group_event_details(
@@ -483,19 +581,20 @@ fn normalize_group_event_details(
                 emitted.push(g.to_string());
             } else if !group_id.is_empty()
                 && let Ok(groups) = db.list_groups()
-                    && let Some(g) = groups.into_iter().find(|g| g.group_id == group_id) {
-                        emitted.push(
-                            serde_json::json!({
-                                "groupID": g.group_id,
-                                "groupName": g.group_name,
-                                "faceURL": g.face_url,
-                                "memberCount": g.member_count,
-                                "ownerUserID": g.owner_user_id,
-                                "notification": g.notification,
-                            })
-                            .to_string(),
-                        );
-                    }
+                && let Some(g) = groups.into_iter().find(|g| g.group_id == group_id)
+            {
+                emitted.push(
+                    serde_json::json!({
+                        "groupID": g.group_id,
+                        "groupName": g.group_name,
+                        "faceURL": g.face_url,
+                        "memberCount": g.member_count,
+                        "ownerUserID": g.owner_user_id,
+                        "notification": g.notification,
+                    })
+                    .to_string(),
+                );
+            }
         }
         // GroupMembersInfo events
         content_type::MEMBER_QUIT
@@ -532,12 +631,14 @@ fn normalize_group_event_details(
             }
             for mut m in members {
                 if let Some(map) = m.as_object_mut()
-                    && !group_id.is_empty() && !map.contains_key("groupID") {
-                        map.insert(
-                            "groupID".to_string(),
-                            serde_json::Value::String(group_id.clone()),
-                        );
-                    }
+                    && !group_id.is_empty()
+                    && !map.contains_key("groupID")
+                {
+                    map.insert(
+                        "groupID".to_string(),
+                        serde_json::Value::String(group_id.clone()),
+                    );
+                }
                 emitted.push(m.to_string());
             }
         }
@@ -548,17 +649,20 @@ fn normalize_group_event_details(
             if let Some(mut map) = v.as_object().cloned() {
                 if let Some(g) = group_obj {
                     if !map.contains_key("groupID")
-                        && let Some(id) = g.get("groupID") {
-                            map.insert("groupID".to_string(), id.clone());
-                        }
+                        && let Some(id) = g.get("groupID")
+                    {
+                        map.insert("groupID".to_string(), id.clone());
+                    }
                     if !map.contains_key("groupName")
-                        && let Some(name) = g.get("groupName") {
-                            map.insert("groupName".to_string(), name.clone());
-                        }
+                        && let Some(name) = g.get("groupName")
+                    {
+                        map.insert("groupName".to_string(), name.clone());
+                    }
                     if !map.contains_key("groupFaceURL")
-                        && let Some(face) = g.get("faceURL") {
-                            map.insert("groupFaceURL".to_string(), face.clone());
-                        }
+                        && let Some(face) = g.get("faceURL")
+                    {
+                        map.insert("groupFaceURL".to_string(), face.clone());
+                    }
                 }
                 emitted.push(serde_json::Value::Object(map).to_string());
             }
@@ -568,4 +672,3 @@ fn normalize_group_event_details(
 
     (emitted, conv_ids)
 }
-

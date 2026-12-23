@@ -191,6 +191,18 @@ mod tests {
         assert_eq!(decoded.req_identifier, 1003);
         assert_eq!(decoded.msg_incr, "inc1");
         assert_eq!(decoded.data, inner);
+
+        let js_resp = GeneralWsResp {
+            req_identifier: 1003,
+            err_code: 0,
+            err_msg: String::new(),
+            msg_incr: "inc1".into(),
+            operation_id: "op1".into(),
+            data: STANDARD.encode(&inner),
+        };
+        let decoded_js =
+            decode_ws_resp(SdkType::Js, &serde_json::to_vec(&js_resp).unwrap()).unwrap();
+        assert_eq!(decoded_js, decoded);
     }
 
     #[test]

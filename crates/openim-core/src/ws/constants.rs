@@ -18,3 +18,29 @@ pub const REQ_SUB_USER_ONLINE_STATUS: i32 = 2005;
 
 /// Token 失效/过期/被踢等需要强制终止长连接的错误码范围
 pub const ERR_CODE_TOKEN_EXPIRED_RANGE: std::ops::RangeInclusive<i32> = 1501..=1506;
+
+/// 会话类型：单聊（SingleChatType）
+pub const SESSION_TYPE_SINGLE: i32 = 1;
+/// 会话类型：读扩散群聊（ReadGroupChatType）
+pub const SESSION_TYPE_READ_GROUP: i32 = 3;
+
+/// 消息来源：普通用户发送（UserMsgType）
+pub const MSG_FROM_USER: i32 = 100;
+
+/// 内部合成通知事件码：会话关联的昵称/头像/群信息已变更，提示上层刷新会话列表
+pub const NOTIFY_CONVERSATION_REFRESH: i32 = 1;
+
+/// 好友通知 content_type 范围（1201..=1210）
+pub const FRIEND_NOTIFICATION_RANGE: std::ops::RangeInclusive<i32> = 1201..=1210;
+/// 好友申请类通知（1201..=1203）
+pub const FRIEND_REQUEST_NOTIFICATION_RANGE: std::ops::RangeInclusive<i32> = 1201..=1203;
+/// 好友/黑名单关系与资料变更通知（1204..=1210）
+pub const FRIEND_RELATION_NOTIFICATION_RANGE: std::ops::RangeInclusive<i32> = 1204..=1210;
+
+/// 通知类消息 content_type 起始阈值（>= 1000 视为通知消息）
+pub const CONTENT_TYPE_NOTIFICATION_MIN: i32 = 1000;
+/// 消息状态：发送成功/已落库（SendSuccess）
+pub const MSG_STATUS_SUCCEEDED: i32 = 2;
+
+/// 单次 WebSocket RPC 请求等待回包超时
+pub const WS_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
