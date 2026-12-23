@@ -1,3 +1,6 @@
+// 生成代码来自上游 OpenIM proto，注释包含制表符
+#![allow(clippy::tabs_in_doc_comments)]
+
 pub mod openim {
     pub mod protobuf {
         include!(concat!(env!("OUT_DIR"), "/openim.protobuf.rs"));
