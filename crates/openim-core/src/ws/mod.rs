@@ -3,6 +3,7 @@ mod constants;
 mod dispatch;
 pub mod envelope;
 pub mod notification;
+mod send;
 pub mod sync;
 
 use std::collections::HashMap;
@@ -12,32 +13,27 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use openim_protocol::openim::sdkws::{
-    GetMaxSeqReq, GetMaxSeqResp, MsgData, OfflinePushInfo, PullMessageBySeqsReq,
-    PullMessageBySeqsResp, SeqRange, SetAppBackgroundStatusReq, SubUserOnlineStatus,
-    UserSendMsgResp,
+    GetMaxSeqReq, GetMaxSeqResp, PullMessageBySeqsReq, PullMessageBySeqsResp, SeqRange,
+    SetAppBackgroundStatusReq, SubUserOnlineStatus,
 };
 use prost::Message as ProstMessage; // 起别名，避免和 WsMessage 重名
-use serde::Serialize;
 use tokio::sync::{Notify, broadcast, mpsc, oneshot, watch};
 
 use crate::db::{LocalDb, StoredMessage};
 use crate::http::{OpenimHttpClient, next_operation_id};
-use crate::message::{
-    AdvancedTextElem, AtTextElem, CardElem, CustomElem, FileElem, LocationElem, MergeElem,
-    PictureBaseInfo, PictureElem, QuoteElem, SoundElem, TextElem, TypingElem, VideoElem,
-    content_type,
-};
+use crate::message::content_type;
 pub use crate::types::{LoginStatus, Platform};
 
 use connection::{WS_BACKOFF_INITIAL, WsLoopCtx, build_ws_url, dial_ws};
 use constants::{
-    REQ_GET_NEWEST_SEQ, REQ_PULL_MSG_BY_SEQ_LIST, REQ_SEND_MSG, REQ_SET_BACKGROUND_STATUS,
+    REQ_GET_NEWEST_SEQ, REQ_PULL_MSG_BY_SEQ_LIST, REQ_SET_BACKGROUND_STATUS,
     REQ_SUB_USER_ONLINE_STATUS,
 };
 #[cfg(test)]
 use dispatch::handle_binary_msg;
 use envelope::{DecodedWsResp, encode_ws_req};
 pub use envelope::{GeneralWsReq, GeneralWsResp, SdkType};
+pub use send::next_client_msg_id;
 #[cfg(test)]
 use notification::handle_notification_msg;
 use notification::handle_revoke_notification;
@@ -299,306 +295,6 @@ impl WsClient {
         Ok(resp.data)
     }
 
-    /// 使用自定义 client_msg_id 与可选离线推送配置发送消息（用于两段式 Create + Send）
-    #[allow(clippy::too_many_arguments)]
-    pub async fn send_raw_msg(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        client_msg_id: &str,
-        ct: i32,
-        content: Vec<u8>,
-        offline_push: Option<OfflinePushParam>,
-        is_online_only: bool,
-    ) -> Result<UserSendMsgResp> {
-        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
-        let mut options = std::collections::HashMap::new();
-        if is_online_only || ct == content_type::TYPING {
-            options.insert("history".to_string(), false);
-            options.insert("persistent".to_string(), false);
-            options.insert("conversationUpdate".to_string(), false);
-            options.insert("unreadCount".to_string(), false);
-            options.insert("senderSync".to_string(), false);
-            if ct == content_type::TYPING {
-                options.insert("offlinePush".to_string(), false);
-            }
-        }
-        let msg = MsgData {
-            send_id: self.user_id.clone(),
-            recv_id: if session_type == 1 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            group_id: if session_type != 1 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            client_msg_id: client_msg_id.to_string(),
-            sender_platform_id: self.platform as i32,
-            session_type,
-            msg_from: 100,
-            content_type: ct,
-            content,
-            send_time: now_ms,
-            create_time: now_ms,
-            options,
-            offline_push_info: offline_push.map(|p| OfflinePushInfo {
-                title: p.title,
-                desc: p.desc,
-                ex: p.ex,
-                i_os_push_sound: p.ios_push_sound,
-                i_os_badge_count: p.ios_badge_count,
-                signal_info: p.signal_info,
-            }),
-            ..Default::default()
-        };
-        let pb_bytes = self
-            .send_ws_request(REQ_SEND_MSG, msg.encode_to_vec())
-            .await?;
-        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
-    }
-
-    /// 构造并发送任意类型的 MsgData（WSSendMsg）
-    async fn send_msg_data<T: Serialize>(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        ct: i32,
-        elem: &T,
-    ) -> Result<UserSendMsgResp> {
-        let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
-        let client_msg_id = format!("rust_{now_ms}");
-
-        let mut options = std::collections::HashMap::new();
-        if ct == content_type::TYPING {
-            options.insert("history".to_string(), false);
-            options.insert("persistent".to_string(), false);
-            options.insert("conversationUpdate".to_string(), false);
-            options.insert("unreadCount".to_string(), false);
-            options.insert("offlinePush".to_string(), false);
-            options.insert("senderSync".to_string(), false);
-        }
-
-        let msg = MsgData {
-            send_id: self.user_id.clone(),
-            recv_id: if session_type == 1 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            group_id: if session_type != 1 {
-                target_id.to_string()
-            } else {
-                String::new()
-            },
-            client_msg_id,
-            sender_platform_id: self.platform as i32,
-            session_type,
-            msg_from: 100, // 100 = 用户消息
-            content_type: ct,
-            content: serde_json::to_vec(elem)?,
-            send_time: now_ms,
-            create_time: now_ms,
-            options,
-            ..Default::default()
-        };
-
-        let pb_bytes = self
-            .send_ws_request(REQ_SEND_MSG, msg.encode_to_vec())
-            .await?;
-        Ok(UserSendMsgResp::decode(pb_bytes.as_slice())?)
-    }
-
-    /// 发送单聊文本消息（WSSendMsg）
-    pub async fn send_text_message(&self, recv_id: &str, text: &str) -> Result<UserSendMsgResp> {
-        let elem = TextElem {
-            content: text.to_string(),
-        };
-        self.send_msg_data(1, recv_id, content_type::TEXT, &elem)
-            .await
-    }
-
-    /// 发送群聊文本消息（content_type = 101）
-    pub async fn send_group_text_message(
-        &self,
-        group_id: &str,
-        text: &str,
-    ) -> Result<UserSendMsgResp> {
-        let elem = TextElem {
-            content: text.to_string(),
-        };
-        self.send_msg_data(3, group_id, content_type::TEXT, &elem)
-            .await
-    }
-
-    /// 发送图片消息（content_type = 102，支持单聊和群聊）
-    #[allow(clippy::too_many_arguments)]
-    pub async fn send_picture_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        url: &str,
-        size: i64,
-        mime: &str,
-        width: i32,
-        height: i32,
-    ) -> Result<UserSendMsgResp> {
-        let pic_info = PictureBaseInfo {
-            url: url.to_string(),
-            size,
-            img_type: mime.to_string(),
-            width,
-            height,
-            ..Default::default()
-        };
-        let elem = PictureElem {
-            source_picture: Some(pic_info.clone()),
-            big_picture: Some(pic_info.clone()),
-            snapshot_picture: Some(pic_info),
-            ..Default::default()
-        };
-        self.send_msg_data(session_type, target_id, content_type::PICTURE, &elem)
-            .await
-    }
-
-    /// 发送语音消息（content_type = 103）
-    pub async fn send_sound_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &SoundElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::SOUND, elem)
-            .await
-    }
-
-    /// 发送视频消息（content_type = 104）
-    pub async fn send_video_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &VideoElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::VIDEO, elem)
-            .await
-    }
-
-    /// 发送文件消息（content_type = 105）
-    pub async fn send_file_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &FileElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::FILE, elem)
-            .await
-    }
-
-    /// 发送群聊 @ 文本消息（content_type = 106）
-    pub async fn send_at_text_message(
-        &self,
-        group_id: &str,
-        elem: &AtTextElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(3, group_id, content_type::AT_TEXT, elem)
-            .await
-    }
-
-    /// 发送名片消息（content_type = 108）
-    pub async fn send_card_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &CardElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::CARD, elem)
-            .await
-    }
-
-    /// 发送位置消息（content_type = 109）
-    pub async fn send_location_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &LocationElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::LOCATION, elem)
-            .await
-    }
-
-    /// 发送自定义消息（content_type = 110）
-    pub async fn send_custom_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &CustomElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::CUSTOM, elem)
-            .await
-    }
-
-    /// 发送正在输入提示（content_type = 113，单聊）
-    pub async fn send_typing_message(
-        &self,
-        recv_id: &str,
-        msg_tips: &str,
-    ) -> Result<UserSendMsgResp> {
-        let elem = TypingElem {
-            msg_tips: msg_tips.to_string(),
-        };
-        self.send_msg_data(1, recv_id, content_type::TYPING, &elem)
-            .await
-    }
-
-    /// 发送引用回复消息（content_type = 114）
-    pub async fn send_quote_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &QuoteElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::QUOTE, elem)
-            .await
-    }
-
-    /// 发送合并转发消息（content_type = 107）
-    pub async fn send_merge_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &MergeElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::MERGER, elem)
-            .await
-    }
-
-    /// 发送高级富文本消息（content_type = 117）
-    pub async fn send_advanced_text_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        elem: &AdvancedTextElem,
-    ) -> Result<UserSendMsgResp> {
-        self.send_msg_data(session_type, target_id, content_type::ADVANCED_TEXT, elem)
-            .await
-    }
-
-    /// 发送 Markdown 消息（content_type = 118）
-    pub async fn send_markdown_message(
-        &self,
-        session_type: i32,
-        target_id: &str,
-        content: &str,
-    ) -> Result<UserSendMsgResp> {
-        let elem = TextElem {
-            content: content.to_string(),
-        };
-        self.send_msg_data(session_type, target_id, content_type::MARKDOWN_TEXT, &elem)
-            .await
-    }
-
     /// 分页查询历史消息：本地不足 count 条时自动向服务端补拉更早消息并写入本地库
     pub async fn get_history_messages_with_pull(
         &self,
@@ -762,7 +458,7 @@ mod tests {
     use super::*;
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use openim_protocol::openim::sdkws::PushMessages;
+    use openim_protocol::openim::sdkws::{MsgData, PushMessages};
 
     #[test]
     fn notification_dispatch_handles_revoke_clear_friend_group_stream() {

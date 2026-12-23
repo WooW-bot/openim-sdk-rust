@@ -534,7 +534,7 @@ fn new_draft_message<T: serde::Serialize>(ct: i32, elem: &T) -> Result<FfiDraftM
         .duration_since(std::time::UNIX_EPOCH)?
         .as_millis() as i64;
     Ok(FfiDraftMessage {
-        client_msg_id: format!("rust_{now_ms}_{ct}"),
+        client_msg_id: openim_core::ws::next_client_msg_id("draft"),
         content_type: ct,
         content: serde_json::to_string(elem)?,
         send_time: now_ms,
@@ -642,7 +642,7 @@ pub async fn create_forward_message(
         .duration_since(std::time::UNIX_EPOCH)?
         .as_millis() as i64;
     Ok(FfiDraftMessage {
-        client_msg_id: format!("rust_{now_ms}_{}", orig.content_type),
+        client_msg_id: openim_core::ws::next_client_msg_id(&orig.send_id),
         content_type: orig.content_type,
         content: orig.content,
         send_time: now_ms,

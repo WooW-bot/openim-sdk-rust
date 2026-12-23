@@ -5,14 +5,17 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static OP_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// 生成全链路追踪 ID：`{prefix}_{unix_ms}_{seq}`
+/// 生成全链路追踪 ID：`{prefix}_{unix_ms}_{seq}_{rand16}`
 pub(crate) fn next_operation_id(prefix: &str) -> String {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let seq = OP_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("{prefix}_{now_ms}_{seq}")
+    let mut rand_bytes = [0u8; 8];
+    let _ = getrandom::getrandom(&mut rand_bytes);
+    let rand = u64::from_ne_bytes(rand_bytes);
+    format!("{prefix}_{now_ms}_{seq}_{rand:016x}")
 }
 
 pub mod group_role_level {
