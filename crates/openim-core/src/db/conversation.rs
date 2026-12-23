@@ -268,7 +268,10 @@ impl LocalDb {
              ORDER BY is_pinned DESC, latest_msg_send_time DESC
              LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], row_to_stored_conversation)?;
+        let rows = stmt.query_map(
+            params![count.max(0), offset.max(0)],
+            row_to_stored_conversation,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -378,11 +381,13 @@ impl LocalDb {
         Ok(())
     }
 
-    /// 清空本地全部会话及消息
+    /// 清空本地全部会话及消息（事务原子执行）
     pub fn delete_all_conversations(&self) -> Result<()> {
-        let conn = self.lock_conn()?;
-        conn.execute("DELETE FROM local_conversations", [])?;
-        conn.execute("DELETE FROM local_messages", [])?;
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM local_conversations", [])?;
+        tx.execute("DELETE FROM local_messages", [])?;
+        tx.commit()?;
         Ok(())
     }
 

@@ -22,6 +22,9 @@ pub(super) fn escape_like_pattern(keyword: &str) -> String {
 
 impl LocalDb {
     pub fn save_messages(&self, conversation_id: &str, msgs: &[MsgData]) -> Result<()> {
+        if msgs.is_empty() {
+            return Ok(());
+        }
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
         {
@@ -59,7 +62,10 @@ impl LocalDb {
              ORDER BY send_time DESC, seq DESC
              LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![conversation_id, limit], row_to_stored_message)?;
+        let rows = stmt.query_map(
+            params![conversation_id, limit.max(0)],
+            row_to_stored_message,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -115,7 +121,7 @@ impl LocalDb {
                  LIMIT ?4",
             )?;
             let rows = stmt.query_map(
-                params![conversation_id, t, start_seq, limit],
+                params![conversation_id, t, start_seq, limit.max(0)],
                 row_to_stored_message,
             )?;
             for item in rows {
@@ -130,7 +136,7 @@ impl LocalDb {
                  LIMIT ?3",
             )?;
             let rows = stmt.query_map(
-                params![conversation_id, start_seq, limit],
+                params![conversation_id, start_seq, limit.max(0)],
                 row_to_stored_message,
             )?;
             for item in rows {
@@ -148,6 +154,9 @@ impl LocalDb {
         has_read_seq: i64,
         seqs: &[i64],
     ) -> Result<Vec<String>> {
+        if has_read_seq <= 0 && seqs.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
@@ -232,7 +241,7 @@ impl LocalDb {
             None => {
                 tx.execute(
                     "UPDATE local_conversations
-                     SET latest_msg = '', latest_msg_content_type = 0
+                     SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, group_at_type = 0
                      WHERE conversation_id = ?1",
                     params![conversation_id],
                 )?;
@@ -252,7 +261,7 @@ impl LocalDb {
         )?;
         tx.execute(
             "UPDATE local_conversations
-             SET latest_msg = '', latest_msg_content_type = 0, unread_count = 0
+             SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, unread_count = 0, group_at_type = 0
              WHERE conversation_id = ?1",
             params![conversation_id],
         )?;
@@ -278,7 +287,10 @@ impl LocalDb {
                  ORDER BY send_time DESC
                  LIMIT ?3",
             )?;
-            let rows = stmt.query_map(params![conv_id, pattern, limit], row_to_stored_message)?;
+            let rows = stmt.query_map(
+                params![conv_id, pattern, limit.max(0)],
+                row_to_stored_message,
+            )?;
             for item in rows {
                 list.push(item?);
             }
@@ -290,7 +302,7 @@ impl LocalDb {
                  ORDER BY send_time DESC
                  LIMIT ?2",
             )?;
-            let rows = stmt.query_map(params![pattern, limit], row_to_stored_message)?;
+            let rows = stmt.query_map(params![pattern, limit.max(0)], row_to_stored_message)?;
             for item in rows {
                 list.push(item?);
             }
@@ -420,7 +432,7 @@ impl LocalDb {
              LIMIT ?3",
         )?;
         let rows = stmt.query_map(
-            params![conversation_id, start_seq, count],
+            params![conversation_id, start_seq, count.max(0)],
             row_to_stored_message,
         )?;
         let mut list = Vec::new();

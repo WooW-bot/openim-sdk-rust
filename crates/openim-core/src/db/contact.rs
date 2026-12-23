@@ -347,6 +347,7 @@ impl LocalDb {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT(group_id, user_id) DO UPDATE SET
                    role_level = excluded.role_level,
+                   join_time = excluded.join_time,
                    nickname = excluded.nickname,
                    face_url = excluded.face_url,
                    mute_end_time = excluded.mute_end_time",
@@ -548,7 +549,10 @@ impl LocalDb {
             "SELECT user_id, nickname, face_url, remark
              FROM local_friends ORDER BY user_id ASC LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], row_to_stored_friend)?;
+        let rows = stmt.query_map(
+            params![count.max(0), offset.max(0)],
+            row_to_stored_friend,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -581,7 +585,10 @@ impl LocalDb {
             "SELECT group_id, group_name, face_url, member_count, owner_user_id, notification
              FROM local_groups ORDER BY group_id ASC LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = stmt.query_map(params![count, offset], row_to_stored_group)?;
+        let rows = stmt.query_map(
+            params![count.max(0), offset.max(0)],
+            row_to_stored_group,
+        )?;
         let mut list = Vec::new();
         for item in rows {
             list.push(item?);
@@ -636,7 +643,7 @@ impl LocalDb {
              LIMIT ?3 OFFSET ?4",
         )?;
         let rows = stmt.query_map(
-            params![group_id, pattern, count, offset],
+            params![group_id, pattern, count.max(0), offset.max(0)],
             row_to_stored_group_member,
         )?;
         let mut list = Vec::new();
@@ -689,7 +696,7 @@ impl LocalDb {
              LIMIT ?4 OFFSET ?5",
         )?;
         let rows = stmt.query_map(
-            params![group_id, join_time_begin, end, count, offset],
+            params![group_id, join_time_begin, end, count.max(0), offset.max(0)],
             row_to_stored_group_member,
         )?;
         let mut list = Vec::new();

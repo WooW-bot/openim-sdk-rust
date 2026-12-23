@@ -5,7 +5,9 @@ use crate::db::{
     LocalDb, StoredBlack, StoredConversation, StoredFriend, StoredFriendRequest, StoredGroup,
     StoredGroupMember, StoredGroupRequest,
 };
-use crate::http::{FriendProfile, GroupMemberProfile, GroupProfile, OpenimHttpClient};
+use crate::http::{
+    FriendProfile, GroupMemberProfile, GroupProfile, OpenimHttpClient, group_member_filter,
+};
 use crate::message::{content_type, group_at_type};
 
 use super::constants::SESSION_TYPE_SINGLE;
@@ -61,7 +63,7 @@ async fn fetch_all_group_members(
     let mut page = 1;
     loop {
         let batch = http
-            .get_group_member_list(group_id, 0, page, GROUP_MEMBER_PAGE_SIZE)
+            .get_group_member_list(group_id, group_member_filter::ALL, page, GROUP_MEMBER_PAGE_SIZE)
             .await?;
         let count = batch.len();
         all.extend(batch);

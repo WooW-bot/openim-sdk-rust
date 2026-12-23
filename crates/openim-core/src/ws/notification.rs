@@ -5,7 +5,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast;
 
 use crate::db::{LocalDb, StoredBlack, StoredFriend, StoredGroup};
-use crate::http::OpenimHttpClient;
+use crate::http::{OpenimHttpClient, null_vec};
 use crate::message::content_type;
 
 use super::SdkEvent;
@@ -44,7 +44,7 @@ struct MarkAsReadTips {
     mark_as_read_user_id: String,
     #[serde(rename = "conversationID", default)]
     conversation_id: String,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     seqs: Vec<i64>,
     #[serde(default)]
     has_read_seq: i64,
@@ -59,7 +59,7 @@ struct StreamTips {
     client_msg_id: String,
     #[serde(default)]
     start_index: i64,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     packets: Vec<String>,
     #[serde(default)]
     end: bool,
@@ -671,4 +671,26 @@ fn normalize_group_event_details(
     }
 
     (emitted, conv_ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notification_tips_accept_null_vecs() {
+        let read: MarkAsReadTips = serde_json::from_str(
+            r#"{"markAsReadUserID":"u2","conversationID":"si_u1_u2","seqs":null,"hasReadSeq":10}"#,
+        )
+        .unwrap();
+        assert!(read.seqs.is_empty());
+        assert_eq!(read.has_read_seq, 10);
+
+        let stream: StreamTips = serde_json::from_str(
+            r#"{"conversationID":"si_u1_u2","clientMsgID":"c1","startIndex":0,"packets":null,"end":true}"#,
+        )
+        .unwrap();
+        assert!(stream.packets.is_empty());
+        assert!(stream.end);
+    }
 }

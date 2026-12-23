@@ -1,6 +1,6 @@
 mod connection;
 mod constants;
-pub(crate) use constants::SESSION_TYPE_SINGLE;
+pub(crate) use constants::{MSG_FROM_USER, SESSION_TYPE_SINGLE};
 mod dispatch;
 pub mod envelope;
 pub mod notification;
@@ -303,6 +303,9 @@ impl WsClient {
         start_seq: i64,
         count: i64,
     ) -> Result<Vec<StoredMessage>> {
+        if count <= 0 {
+            return Ok(Vec::new());
+        }
         if start_seq <= 0
             && let Err(e) = self.sync_messages().await
         {

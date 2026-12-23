@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::http::null_vec;
+
 /// OpenIM 消息内容类型常量（与 openim-sdk-core/pkg/constant/constant.go 对齐）
 pub mod content_type {
     pub const TEXT: i32 = 101;
@@ -221,9 +223,9 @@ pub struct AtInfo {
 pub struct AtTextElem {
     #[serde(default)]
     pub text: String,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub at_user_list: Vec<String>,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub at_users_info: Vec<AtInfo>,
     #[serde(default)]
     pub quote_message: Option<serde_json::Value>,
@@ -351,9 +353,9 @@ pub struct FaceElem {
 pub struct MergeElem {
     #[serde(default)]
     pub title: String,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub abstract_list: Vec<String>,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub multi_message: Vec<QuotedMsg>,
 }
 
@@ -379,7 +381,7 @@ pub struct MessageEntity {
 pub struct AdvancedTextElem {
     #[serde(default)]
     pub text: String,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub message_entity_list: Vec<MessageEntity>,
 }
 
@@ -391,7 +393,7 @@ pub struct StreamElem {
     pub r#type: String,
     #[serde(default)]
     pub content: String,
-    #[serde(default)]
+    #[serde(default = "Vec::new", deserialize_with = "null_vec")]
     pub packets: Vec<String>,
     #[serde(default)]
     pub end: bool,
@@ -537,11 +539,11 @@ pub fn build_quoted_msg(
 ) -> QuotedMsg {
     let (session_type, recv_id, group_id) = if let Some(rest) = conversation_id.strip_prefix("sg_")
     {
-        (3, String::new(), rest.to_string())
+        (session_type::SUPER_GROUP, String::new(), rest.to_string())
     } else if let Some(rest) = conversation_id.strip_prefix("g_") {
-        (2, String::new(), rest.to_string())
+        (session_type::GROUP, String::new(), rest.to_string())
     } else {
-        (1, String::new(), String::new())
+        (session_type::SINGLE, String::new(), String::new())
     };
 
     let mut q = QuotedMsg {
@@ -552,7 +554,7 @@ pub fn build_quoted_msg(
         send_id: send_id.to_string(),
         recv_id,
         group_id,
-        msg_from: 100,
+        msg_from: crate::ws::MSG_FROM_USER,
         content_type: content_type_val,
         content: raw_content.to_string(),
         seq,
@@ -571,8 +573,12 @@ pub fn build_quoted_msg(
         MessageContent::Custom(e) => q.custom_elem = Some(e),
         MessageContent::Quote(e) => {
             // 对齐 openim-sdk-core CreateQuoteMessage：避免嵌套引用
+            let text_elem = TextElem { content: e.text };
             q.content_type = content_type::TEXT;
-            q.text_elem = Some(TextElem { content: e.text });
+            if let Ok(json) = serde_json::to_string(&text_elem) {
+                q.content = json;
+            }
+            q.text_elem = Some(text_elem);
         }
         _ => {}
     }
@@ -648,12 +654,41 @@ mod tests {
     fn quote_flattens_nested_quote() {
         let nested = r#"{"text":"inner reply","quoteMessage":{"contentType":101}}"#;
         let q = build_quoted_msg("sg_g1", 42, "srv1", "u1", content_type::QUOTE, nested, 1000);
+        assert_eq!(q.session_type, session_type::SUPER_GROUP);
         assert_eq!(q.content_type, content_type::TEXT);
+        assert_eq!(q.content, r#"{"content":"inner reply"}"#);
         assert_eq!(
             q.text_elem,
             Some(TextElem {
                 content: "inner reply".into()
             })
         );
+    }
+
+    #[test]
+    fn null_slices_in_message_elems_parse_safely() {
+        let at = parse_message_content(
+            content_type::AT_TEXT,
+            r#"{"text":"hi","atUserList":null,"atUsersInfo":null}"#,
+        );
+        assert!(matches!(at, MessageContent::AtText(e) if e.at_user_list.is_empty() && e.at_users_info.is_empty()));
+
+        let merge = parse_message_content(
+            content_type::MERGER,
+            r#"{"title":"t","abstractList":null,"multiMessage":null}"#,
+        );
+        assert!(matches!(merge, MessageContent::Merger(e) if e.abstract_list.is_empty() && e.multi_message.is_empty()));
+
+        let adv = parse_message_content(
+            content_type::ADVANCED_TEXT,
+            r#"{"text":"t","messageEntityList":null}"#,
+        );
+        assert!(matches!(adv, MessageContent::AdvancedText(e) if e.message_entity_list.is_empty()));
+
+        let stream = parse_message_content(
+            content_type::STREAM,
+            r#"{"type":"t","content":"c","packets":null,"end":true}"#,
+        );
+        assert!(matches!(stream, MessageContent::Stream(e) if e.packets.is_empty() && e.end));
     }
 }

@@ -78,7 +78,7 @@ pub mod group_member_filter {
 }
 
 /// 将 JSON `null` 或缺失数组字段反序列化为空 `Vec`（兼容 Go `nil` 切片序列化为 `null`）。
-fn null_vec<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
+pub(crate) fn null_vec<'de, D, T>(deserializer: D) -> std::result::Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,

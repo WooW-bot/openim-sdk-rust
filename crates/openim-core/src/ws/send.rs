@@ -48,6 +48,11 @@ impl WsClient {
         offline_push: Option<OfflinePushParam>,
         is_online_only: bool,
     ) -> Result<UserSendMsgResp> {
+        if session_type != SESSION_TYPE_SINGLE && session_type != SESSION_TYPE_READ_GROUP {
+            anyhow::bail!(
+                "unsupported session_type: {session_type} (expected {SESSION_TYPE_SINGLE} or {SESSION_TYPE_READ_GROUP})"
+            );
+        }
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64;
         let mut options = HashMap::new();
         if is_online_only || ct == content_type::TYPING {
