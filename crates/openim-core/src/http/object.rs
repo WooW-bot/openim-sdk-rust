@@ -76,13 +76,13 @@ fn validate_upload_file_name(file_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// 按分片计算每个分片的 MD5 以及 OpenIM 协议要求的总 hash（md5(concat(part_md5s))）
+/// 按分片计算每个分片的 MD5 以及 OpenIM 协议要求的总 hash（md5(part_md5s.join(","))）
 fn compute_multipart_hashes(bytes: &[u8], part_size: usize) -> (Vec<String>, String) {
     let part_md5s: Vec<String> = bytes
         .chunks(part_size)
         .map(|chunk| format!("{:x}", md5::compute(chunk)))
         .collect();
-    let combined = part_md5s.concat();
+    let combined = part_md5s.join(",");
     let total_hash = format!("{:x}", md5::compute(combined.as_bytes()));
     (part_md5s, total_hash)
 }
@@ -276,7 +276,7 @@ mod tests {
         assert_eq!(multi_parts.len(), 2);
         let expected = format!(
             "{:x}",
-            md5::compute(format!("{}{}", multi_parts[0], multi_parts[1]).as_bytes())
+            md5::compute(format!("{},{}", multi_parts[0], multi_parts[1]).as_bytes())
         );
         assert_eq!(multi_hash, expected);
     }
