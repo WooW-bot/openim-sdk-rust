@@ -243,10 +243,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pb_wrapper_encodes_value_object() {
-        assert_eq!(pb_wrapper("alice"), serde_json::json!({ "value": "alice" }));
-        assert_eq!(pb_wrapper(true), serde_json::json!({ "value": true }));
-        assert_eq!(pb_wrapper(2), serde_json::json!({ "value": 2 }));
+    fn pb_wrapper_encodes_plain_json_value() {
+        assert_eq!(pb_wrapper("alice"), serde_json::json!("alice"));
+        assert_eq!(pb_wrapper(true), serde_json::json!(true));
+        assert_eq!(pb_wrapper(2), serde_json::json!(2));
     }
 
     #[test]

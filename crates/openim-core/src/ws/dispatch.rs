@@ -126,6 +126,16 @@ fn handle_push_messages(
             // 仅在消息落库成功后推进 conv_seq 与会话摘要，避免写失败时后续离线同步漏消息
             match db.save_messages(conv_id, &persist_msgs) {
                 Ok(()) => {
+                    if let Ok(peer_seq) = db.get_peer_read_seq(conv_id)
+                        && peer_seq > 0
+                    {
+                        let _ = db.mark_messages_read_local(
+                            conv_id,
+                            Some(self_user_id),
+                            peer_seq,
+                            &[],
+                        );
+                    }
                     advance_conv_seq(db, conv_id, &persist_msgs);
                     update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs);
                 }

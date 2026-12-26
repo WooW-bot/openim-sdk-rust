@@ -43,14 +43,33 @@ async fn enrich_conversations(result: &mut [FfiConversation], http: Option<&Open
                 .collect(),
             Err(_) => HashMap::new(),
         };
+        // 先用本地 SQLite 好友缓存兜底，确保断网时仍显示备注/昵称与头像
+        for c in result.iter_mut() {
+            if c.conversation_type == session_type::SINGLE
+                && let Some(f) = friend_map.get(&c.peer_id)
+            {
+                if !f.remark.is_empty() {
+                    c.peer_nickname = f.remark.clone();
+                } else if !f.nickname.is_empty() {
+                    c.peer_nickname = f.nickname.clone();
+                }
+                if !f.face_url.is_empty() {
+                    c.peer_face_url = f.face_url.clone();
+                }
+            }
+        }
         if let Ok(users) = http.get_users_info(&peer_ids).await {
             let map: HashMap<String, UserProfile> =
                 users.into_iter().map(|u| (u.user_id.clone(), u)).collect();
             for c in result.iter_mut() {
                 if c.conversation_type == session_type::SINGLE {
                     if let Some(u) = map.get(&c.peer_id) {
-                        c.peer_nickname = u.nickname.clone();
-                        c.peer_face_url = u.face_url.clone();
+                        if !u.nickname.is_empty() {
+                            c.peer_nickname = u.nickname.clone();
+                        }
+                        if !u.face_url.is_empty() {
+                            c.peer_face_url = u.face_url.clone();
+                        }
                     }
                     if let Some(f) = friend_map.get(&c.peer_id) {
                         if !f.remark.is_empty() {
@@ -74,18 +93,44 @@ async fn enrich_conversations(result: &mut [FfiConversation], http: Option<&Open
         })
         .map(|c| c.peer_id.clone())
         .collect();
-    if !group_ids.is_empty()
-        && let Ok(groups) = http.get_groups_info(&group_ids).await
-    {
-        let map: HashMap<String, GroupProfile> =
-            groups.into_iter().map(|g| (g.group_id.clone(), g)).collect();
-        for c in result.iter_mut() {
-            if (c.conversation_type == session_type::GROUP
-                || c.conversation_type == session_type::SUPER_GROUP)
-                && let Some(g) = map.get(&c.peer_id)
-            {
-                c.peer_nickname = g.group_name.clone();
-                c.peer_face_url = g.face_url.clone();
+    if !group_ids.is_empty() {
+        // 先用本地 SQLite 群资料缓存兜底，确保断网时仍显示群名与群头像
+        if let Ok(db) = get_db().await {
+            let group_map: HashMap<String, _> = db
+                .list_groups()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|g| (g.group_id.clone(), g))
+                .collect();
+            for c in result.iter_mut() {
+                if (c.conversation_type == session_type::GROUP
+                    || c.conversation_type == session_type::SUPER_GROUP)
+                    && let Some(g) = group_map.get(&c.peer_id)
+                {
+                    if !g.group_name.is_empty() {
+                        c.peer_nickname = g.group_name.clone();
+                    }
+                    if !g.face_url.is_empty() {
+                        c.peer_face_url = g.face_url.clone();
+                    }
+                }
+            }
+        }
+        if let Ok(groups) = http.get_groups_info(&group_ids).await {
+            let map: HashMap<String, GroupProfile> =
+                groups.into_iter().map(|g| (g.group_id.clone(), g)).collect();
+            for c in result.iter_mut() {
+                if (c.conversation_type == session_type::GROUP
+                    || c.conversation_type == session_type::SUPER_GROUP)
+                    && let Some(g) = map.get(&c.peer_id)
+                {
+                    if !g.group_name.is_empty() {
+                        c.peer_nickname = g.group_name.clone();
+                    }
+                    if !g.face_url.is_empty() {
+                        c.peer_face_url = g.face_url.clone();
+                    }
+                }
             }
         }
     }
@@ -104,7 +149,9 @@ pub async fn mark_conversation_read(conversation_id: String) -> Result<()> {
     db.clear_unread(&conversation_id)?;
     let max_seq = db.get_conv_seq(&conversation_id).unwrap_or(0);
     if max_seq > 0 {
-        let _ = db.mark_messages_read_local(&conversation_id, None, max_seq, &[]);
+        if let Some(ref uid) = user_id {
+            let _ = db.mark_incoming_messages_read_local(&conversation_id, uid, max_seq, &[]);
+        }
         if conversation_id.starts_with("si_")
             && let (Some(http), Some(user_id)) = (http, user_id) {
                 let _ = http
@@ -209,10 +256,13 @@ pub async fn get_conversation_list_split(
             .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
         (guard.client.clone(), db, guard.http.clone())
     };
-    if let Some(client) = client {
+    let mut list = db.list_conversations_split(offset, count)?;
+    if list.is_empty()
+        && let Some(client) = client
+    {
         let _ = client.sync_messages().await;
+        list = db.list_conversations_split(offset, count)?;
     }
-    let list = db.list_conversations_split(offset, count)?;
     let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
     enrich_conversations(&mut result, http.as_ref()).await;
     Ok(result)

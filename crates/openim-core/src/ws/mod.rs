@@ -264,6 +264,15 @@ impl WsClient {
             pb_bytes,
         )?;
 
+        const MAX_WS_FRAME_BYTES: usize = 51_200;
+        if payload.len() > MAX_WS_FRAME_BYTES {
+            anyhow::bail!(
+                "ws payload size {} exceeds server limit {} bytes",
+                payload.len(),
+                MAX_WS_FRAME_BYTES
+            );
+        }
+
         // 1. 先在 pending 表登记一次性通道（必须在发送前登记）
         let (resp_tx, resp_rx) = oneshot::channel();
         self.pending
@@ -306,38 +315,67 @@ impl WsClient {
         if count <= 0 {
             return Ok(Vec::new());
         }
+        let local = self
+            .db
+            .list_messages_before(conversation_id, start_seq, count)?;
+        // 本地已有缓存消息时直接秒回，避免弱网/断网下阻塞首屏（增量同步由连接/重连后台推进）
+        if !local.is_empty() && (start_seq <= 0 || local.len() >= count as usize)
+            || start_seq == 1
+        {
+            return Ok(local);
+        }
         if start_seq <= 0
             && let Err(e) = self.sync_messages().await
         {
             log::warn!("sync_messages before get_history_messages_with_pull failed: {e}");
-        }
-        let local = self
-            .db
-            .list_messages_before(conversation_id, start_seq, count)?;
-        if local.len() >= count as usize || start_seq == 1 {
-            return Ok(local);
+            if !local.is_empty() {
+                return Ok(local);
+            }
         }
 
         let end = if start_seq <= 0 {
-            let newest = self.get_newest_seq().await?;
-            newest.max_seqs.get(conversation_id).copied().unwrap_or(0)
+            match self.get_newest_seq().await {
+                Ok(newest) => newest.max_seqs.get(conversation_id).copied().unwrap_or(0),
+                Err(e) => {
+                    log::warn!("get_newest_seq failed, returning local history: {e}");
+                    return Ok(local);
+                }
+            }
         } else {
             start_seq - 1
         };
 
         if end >= 1 {
             let begin = (end - count + 1).max(1);
-            let resp = self
+            match self
                 .pull_msg_by_seq_list(vec![SeqRange {
                     conversation_id: conversation_id.to_string(),
                     begin,
                     end,
                     num: end - begin + 1,
                 }])
-                .await?;
-            for (conv_id, pull) in resp.msgs {
-                if !pull.msgs.is_empty() {
-                    self.db.save_messages(&conv_id, &pull.msgs)?;
+                .await
+            {
+                Ok(resp) => {
+                    for (conv_id, pull) in resp.msgs {
+                        if !pull.msgs.is_empty() {
+                            self.db.save_messages(&conv_id, &pull.msgs)?;
+                            if let Ok(peer_seq) = self.db.get_peer_read_seq(&conv_id)
+                                && peer_seq > 0
+                            {
+                                let _ = self.db.mark_messages_read_local(
+                                    &conv_id,
+                                    Some(&self.user_id),
+                                    peer_seq,
+                                    &[],
+                                );
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("pull_msg_by_seq_list failed, returning local history: {e}");
+                    return Ok(local);
                 }
             }
         }
@@ -439,6 +477,16 @@ impl WsClient {
                 continue;
             }
             self.db.save_messages(conv_id, &pull.msgs)?;
+            if let Ok(peer_seq) = self.db.get_peer_read_seq(conv_id)
+                && peer_seq > 0
+            {
+                let _ = self.db.mark_messages_read_local(
+                    conv_id,
+                    Some(&self.user_id),
+                    peer_seq,
+                    &[],
+                );
+            }
             advance_conv_seq(&self.db, conv_id, &pull.msgs);
             update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
             for m in &pull.msgs {

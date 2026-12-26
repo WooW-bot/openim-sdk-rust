@@ -14,10 +14,11 @@ const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const HTTP_UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 pub(super) const DEFAULT_PAGE_SIZE: i32 = 100;
 
-/// 构造 Go `encoding/json` 兼容的 protobuf wrapper 对象（`{"value": ...}`）。
-/// `open-im-server` 的 `a2r.Call` 使用标准库 `json.Unmarshal`，`*wrapperspb.*Value` 不能传裸值。
+/// 将值直接序列化为 JSON 裸值。
+/// `open-im-server` 使用自定义的 `github.com/openimsdk/protocol/wrapperspb`，
+/// 其 `UnmarshalJSON` 解析的是裸值（如 `2`、`true`、`"alice"`），而非 `{"value": ...}`。
 pub(super) fn pb_wrapper<T: Serialize>(value: T) -> serde_json::Value {
-    serde_json::json!({ "value": value })
+    serde_json::json!(value)
 }
 
 /// 循环分页拉取全部数据（直到单页返回条数 < `DEFAULT_PAGE_SIZE`）

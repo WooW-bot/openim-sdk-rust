@@ -154,6 +154,40 @@ impl LocalDb {
         has_read_seq: i64,
         seqs: &[i64],
     ) -> Result<Vec<String>> {
+        self.mark_messages_read_local_filtered(
+            conversation_id,
+            send_id_filter,
+            None,
+            has_read_seq,
+            seqs,
+        )
+    }
+
+    /// 标记指定会话中对方发来的消息（`send_id != self_user_id`）为本地已读，避免把自己发的未读消息误标为已读
+    pub fn mark_incoming_messages_read_local(
+        &self,
+        conversation_id: &str,
+        self_user_id: &str,
+        has_read_seq: i64,
+        seqs: &[i64],
+    ) -> Result<Vec<String>> {
+        self.mark_messages_read_local_filtered(
+            conversation_id,
+            None,
+            Some(self_user_id),
+            has_read_seq,
+            seqs,
+        )
+    }
+
+    fn mark_messages_read_local_filtered(
+        &self,
+        conversation_id: &str,
+        include_send_id: Option<&str>,
+        exclude_send_id: Option<&str>,
+        has_read_seq: i64,
+        seqs: &[i64],
+    ) -> Result<Vec<String>> {
         if has_read_seq <= 0 && seqs.is_empty() {
             return Ok(Vec::new());
         }
@@ -176,8 +210,13 @@ impl LocalDb {
 
             for row in rows {
                 let (seq, client_msg_id, send_id, local_ex) = row?;
-                if let Some(uid) = send_id_filter
+                if let Some(uid) = include_send_id
                     && send_id != uid
+                {
+                    continue;
+                }
+                if let Some(uid) = exclude_send_id
+                    && send_id == uid
                 {
                     continue;
                 }
@@ -359,6 +398,23 @@ impl LocalDb {
             params![client_msg_id],
         )?;
         Ok(())
+    }
+
+    /// 查询指定会话中尚未发送成功的消息（发送中 / 发送失败），按发送时间倒序返回
+    pub fn list_sending_messages(&self, conversation_id: &str) -> Result<Vec<StoredMessage>> {
+        let conn = self.lock_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, 0, '', client_msg_id, send_id, content_type, content, send_time, status, local_ex
+             FROM local_sending_messages
+             WHERE conversation_id = ?1
+             ORDER BY send_time DESC",
+        )?;
+        let rows = stmt.query_map(params![conversation_id], row_to_stored_message)?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
     }
 
     /// 插入本地消息并原子更新会话摘要

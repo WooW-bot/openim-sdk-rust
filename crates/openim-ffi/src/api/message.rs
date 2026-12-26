@@ -327,14 +327,41 @@ pub async fn get_history_messages(
         let guard = state().read().await;
         (guard.client.clone(), guard.db.clone())
     };
-    if let Some(client) = client {
-        let msgs = client
+    let mut msgs = if let Some(client) = client {
+        client
             .get_history_messages_with_pull(&conversation_id, start_seq, count)
-            .await?;
-        return Ok(msgs.into_iter().map(FfiMessage::from).collect());
+            .await?
+    } else {
+        let db = db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
+        db.list_messages_before(&conversation_id, start_seq, count)?
+    };
+    // 首页加载时合并本地未发送成功（发送中/失败）的消息，避免重启后丢失可重发气泡
+    if start_seq == 0
+        && let Some(db) = db.as_ref()
+        && let Ok(pending) = db.list_sending_messages(&conversation_id)
+        && !pending.is_empty()
+    {
+        let existing: std::collections::HashSet<String> =
+            msgs.iter().map(|m| m.client_msg_id.clone()).collect();
+        let mut merged = false;
+        for item in pending {
+            if existing.contains(&item.client_msg_id) {
+                let _ = db.remove_sending_message(&item.client_msg_id);
+                continue;
+            }
+            msgs.push(item);
+            merged = true;
+        }
+        if merged {
+            msgs.sort_by(|a, b| {
+                b.send_time
+                    .cmp(&a.send_time)
+                    .then_with(|| b.seq.cmp(&a.seq))
+            });
+        }
     }
-    let db = db.ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
-    let msgs = db.list_messages_before(&conversation_id, start_seq, count)?;
     Ok(msgs.into_iter().map(FfiMessage::from).collect())
 }
 
@@ -748,8 +775,14 @@ pub async fn get_advanced_history_message_list(
     count: i64,
 ) -> Result<FfiAdvancedHistoryResult> {
     let msgs = get_history_messages(conversation_id, start_seq, count).await?;
-    let last_min_seq = msgs.last().map(|m| m.seq).unwrap_or(0);
-    let is_end = (msgs.len() as i64) < count || last_min_seq <= 1;
+    let last_min_seq = msgs
+        .iter()
+        .rev()
+        .find(|m| m.seq > 0)
+        .map(|m| m.seq)
+        .unwrap_or(0);
+    let server_count = msgs.iter().filter(|m| m.seq > 0).count() as i64;
+    let is_end = server_count < count || last_min_seq <= 1;
     Ok(FfiAdvancedHistoryResult {
         message_list: msgs,
         last_min_seq,

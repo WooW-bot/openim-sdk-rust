@@ -153,6 +153,9 @@ fn handle_read_receipt(
     {
         return;
     }
+    if tips.has_read_seq > 0 {
+        let _ = db.upsert_peer_read_seq(&tips.conversation_id, tips.has_read_seq);
+    }
     let msg_ids = match db.mark_messages_read_local(
         &tips.conversation_id,
         Some(self_user_id),

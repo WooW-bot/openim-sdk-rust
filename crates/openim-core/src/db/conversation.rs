@@ -121,6 +121,24 @@ impl LocalDb {
         Ok(())
     }
 
+    /// 读取单聊对方已读到的最大 seq（用于处理回执先于消息落库的乱序场景）
+    pub fn get_peer_read_seq(&self, conversation_id: &str) -> Result<i64> {
+        self.get_conv_seq(&format!("peer_read:{conversation_id}"))
+    }
+
+    /// 单调递增记录单聊对方已读到的最大 seq
+    pub fn upsert_peer_read_seq(&self, conversation_id: &str, has_read_seq: i64) -> Result<()> {
+        if has_read_seq <= 0 {
+            return Ok(());
+        }
+        let key = format!("peer_read:{conversation_id}");
+        let prev = self.get_conv_seq(&key).unwrap_or(0);
+        if has_read_seq > prev {
+            self.upsert_conv_seq(&key, has_read_seq)?;
+        }
+        Ok(())
+    }
+
 
     pub fn set_conversation_pinned(&self, conversation_id: &str, is_pinned: bool) -> Result<()> {
         let conn = self.lock_conn()?;
