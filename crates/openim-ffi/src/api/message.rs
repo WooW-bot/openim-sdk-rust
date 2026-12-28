@@ -705,10 +705,15 @@ pub async fn send_message(
     offline_push: Option<FfiOfflinePushInfo>,
     is_online_only: bool,
 ) -> Result<FfiMessage> {
-    let (target_session_type, target_id) = if !group_id.is_empty() {
-        (session_type::SUPER_GROUP, group_id.clone())
-    } else {
-        (session_type::SINGLE, recv_id.clone())
+    let (target_session_type, target_id) = match (!recv_id.is_empty(), !group_id.is_empty()) {
+        (true, true) => anyhow::bail!(
+            "send_message: recv_id ({recv_id}) and group_id ({group_id}) cannot both be non-empty"
+        ),
+        (false, false) => {
+            anyhow::bail!("send_message: either recv_id or group_id must be non-empty")
+        }
+        (false, true) => (session_type::SUPER_GROUP, group_id.clone()),
+        (true, false) => (session_type::SINGLE, recv_id.clone()),
     };
     let conv_id = get_conversation_id_by_session_type(target_id.clone(), target_session_type).await?;
     let self_uid = state()
