@@ -560,6 +560,11 @@ impl LocalDb {
             for &ct in content_types {
                 args.push(SqlValue::Integer(ct as i64));
             }
+        } else {
+            sql.push_str(" AND content_type < ?");
+            args.push(SqlValue::Integer(
+                crate::ws::constants::CONTENT_TYPE_NOTIFICATION_MIN as i64,
+            ));
         }
         if !keywords.is_empty() {
             let clauses = std::iter::repeat_n("content LIKE ? ESCAPE '\\'", keywords.len())
