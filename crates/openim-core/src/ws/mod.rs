@@ -1,5 +1,5 @@
 mod connection;
-mod constants;
+pub(crate) mod constants;
 pub(crate) use constants::{MSG_FROM_USER, SESSION_TYPE_SINGLE};
 mod dispatch;
 pub mod envelope;
@@ -161,6 +161,7 @@ pub async fn connect_with_sdk_type(
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
     let (tx, rx) = mpsc::channel::<Vec<u8>>(32);
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
+    let http = http.map(|h| h.with_event_tx(event_tx.clone()));
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let reconnect_notify = Arc::new(Notify::new());
     let online_statuses: OnlineStatusMap = Arc::new(Mutex::new(HashMap::new()));
@@ -245,6 +246,11 @@ impl WsClient {
     /// 订阅 SDK 事件流（每次调用都会返回一个独立的接收端）
     pub fn subscribe(&self) -> broadcast::Receiver<SdkEvent> {
         self.event_tx.subscribe()
+    }
+
+    /// 获取 SDK 事件广播发送端（供 HTTP 客户端上报 Token 失效/被踢事件）
+    pub fn event_sender(&self) -> broadcast::Sender<SdkEvent> {
+        self.event_tx.clone()
     }
 
     /// 通用 WebSocket RPC 请求：按 `sdk_type` 打包外层信封 -> oneshot 等待回包 -> 返回内层 Protobuf 字节
@@ -467,6 +473,7 @@ impl WsClient {
         }
 
         if ranges.is_empty() {
+            self.calibrate_unread_counts().await;
             return Ok(0);
         }
 
@@ -487,8 +494,9 @@ impl WsClient {
                     &[],
                 );
             }
+            let prev_seq = self.db.get_conv_seq(conv_id).unwrap_or(0);
             advance_conv_seq(&self.db, conv_id, &pull.msgs);
-            update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs);
+            update_conv_from_msgs(&self.db, &self.user_id, conv_id, &pull.msgs, prev_seq);
             for m in &pull.msgs {
                 if m.content_type >= CONTENT_TYPE_NOTIFICATION_MIN {
                     handle_notification_msg(
@@ -517,7 +525,55 @@ impl WsClient {
                 );
             }
         }
+        self.calibrate_unread_counts().await;
         Ok(total)
+    }
+
+    /// 对齐 openim-sdk-core/internal/conversation_msg/sync.go：
+    /// 用服务端 maxSeq - hasReadSeq 覆盖本地 unread_count，彻底避免新设备/清缓存/多端已读时的未读虚高。
+    async fn calibrate_unread_counts(&self) {
+        let Some(http) = self.http.as_ref() else {
+            return;
+        };
+        let conv_ids: Vec<String> = match self.db.list_conversations() {
+            Ok(list) => list.into_iter().map(|c| c.conversation_id).collect(),
+            Err(_) => return,
+        };
+        if conv_ids.is_empty() {
+            return;
+        }
+        match http
+            .get_conversations_has_read_and_max_seq(&self.user_id, &conv_ids)
+            .await
+        {
+            Ok(seqs) => {
+                let prev_map: std::collections::HashMap<String, i64> = self
+                    .db
+                    .list_conversations()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|c| (c.conversation_id, c.unread_count))
+                    .collect();
+                let mut changed = false;
+                for (conv_id, item) in seqs {
+                    let unread = (item.max_seq - item.has_read_seq).max(0);
+                    if let Err(e) = self.db.set_unread_count(&conv_id, unread) {
+                        log::warn!("set_unread_count failed (conv={conv_id}): {e}");
+                    } else if prev_map.get(&conv_id).copied() != Some(unread) {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = self.event_tx.send(SdkEvent::Notification {
+                        content_type: constants::NOTIFY_CONVERSATION_REFRESH,
+                        detail: String::new(),
+                    });
+                }
+            }
+            Err(e) => {
+                log::warn!("get_conversations_has_read_and_max_seq failed: {e}");
+            }
+        }
     }
 }
 

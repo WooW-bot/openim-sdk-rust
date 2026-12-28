@@ -10,7 +10,7 @@ use crate::http::{
 };
 use crate::message::{content_type, group_at_type};
 
-use super::constants::SESSION_TYPE_SINGLE;
+use super::constants::{CONTENT_TYPE_NOTIFICATION_MIN, SESSION_TYPE_SINGLE};
 
 const GROUP_MEMBER_PAGE_SIZE: i32 = 200;
 
@@ -75,7 +75,13 @@ async fn fetch_all_group_members(
     Ok(all)
 }
 
-pub(super) fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &str, msgs: &[MsgData]) {
+pub(super) fn update_conv_from_msgs(
+    db: &LocalDb,
+    self_user_id: &str,
+    conv_id: &str,
+    msgs: &[MsgData],
+    prev_seq: i64,
+) {
     // 系统通知会话（n_ 开头）不放进聊天会话列表
     if conv_id.starts_with("n_") {
         return;
@@ -95,15 +101,23 @@ pub(super) fn update_conv_from_msgs(db: &LocalDb, self_user_id: &str, conv_id: &
         last.group_id.clone()
     };
 
+    // 仅累计 seq > prev_seq 且允许计入未读的真实聊天消息，防止重复拉取/通知/已读历史虚增未读数
     let unread_delta = msgs
         .iter()
-        .filter(|m| m.send_id != self_user_id && m.content_type != content_type::TYPING)
+        .filter(|m| {
+            m.seq > prev_seq
+                && m.send_id != self_user_id
+                && m.content_type != content_type::TYPING
+                && m.content_type < CONTENT_TYPE_NOTIFICATION_MIN
+                && !matches!(m.options.get("unreadCount"), Some(false))
+        })
         .count() as i64;
 
     let mut has_at_me = false;
     let mut has_at_all = false;
     for m in msgs {
-        if m.send_id != self_user_id
+        if m.seq > prev_seq
+            && m.send_id != self_user_id
             && m.content_type == content_type::AT_TEXT
             && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&m.content)
             && let Some(arr) = v.get("atUserList").and_then(|a| a.as_array())

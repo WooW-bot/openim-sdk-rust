@@ -147,6 +147,28 @@ impl OpenimHttpClient {
         self.post_empty("/msg/clear_conversation_msg", &body).await
     }
 
+    /// 批量拉取会话的 maxSeq 与 hasReadSeq（/msg/get_conversations_has_read_and_max_seq）
+    pub async fn get_conversations_has_read_and_max_seq(
+        &self,
+        user_id: &str,
+        conversation_ids: &[String],
+    ) -> Result<std::collections::HashMap<String, ConvSeqSummary>> {
+        #[derive(serde::Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            seqs: Option<std::collections::HashMap<String, ConvSeqSummary>>,
+        }
+        let body = serde_json::json!({
+            "userID": user_id,
+            "conversationIDs": conversation_ids,
+            "returnPinned": false,
+        });
+        let resp: Resp = self
+            .post("/msg/get_conversations_has_read_and_max_seq", &body)
+            .await?;
+        Ok(resp.seqs.unwrap_or_default())
+    }
+
     /// 从 conversation_id 推导单聊 peer userID 或群聊 groupID（兼容 userID 含下划线）
     fn extract_conv_targets(
         self_user_id: &str,
@@ -301,6 +323,18 @@ impl OpenimHttpClient {
         });
         self.post_empty("/third/fcm_update_token", &body).await
     }
+}
+
+/// 服务端会话已读与最大 seq 摘要
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvSeqSummary {
+    #[serde(default)]
+    pub max_seq: i64,
+    #[serde(default)]
+    pub has_read_seq: i64,
+    #[serde(default)]
+    pub max_seq_time: i64,
 }
 
 #[cfg(test)]

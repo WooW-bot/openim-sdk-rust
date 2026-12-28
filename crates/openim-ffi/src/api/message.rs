@@ -16,6 +16,12 @@ pub async fn send_text(recv_id: String, text: String) -> Result<String> {
     Ok(resp.server_msg_id)
 }
 
+pub async fn sync_messages() -> Result<u64> {
+    let client = get_client().await?;
+    let count = client.sync_messages().await?;
+    Ok(count as u64)
+}
+
 pub async fn sync_and_list(conversation_id: String, limit: i64) -> Result<Vec<FfiMessage>> {
     let client = get_client().await?;
     let db = get_db().await?;

@@ -10,8 +10,9 @@ use crate::db::{LocalDb, StoredMessage};
 use crate::http::OpenimHttpClient;
 
 use super::constants::{
-    CONTENT_TYPE_NOTIFICATION_MIN, ERR_CODE_TOKEN_EXPIRED_RANGE, MSG_STATUS_SUCCEEDED,
-    REQ_KICK_ONLINE_MSG, REQ_PUSH_MSG, REQ_SEND_MSG, REQ_SUB_USER_ONLINE_STATUS,
+    CONTENT_TYPE_NOTIFICATION_MIN, ERR_CODE_KICKED_TOKEN, ERR_CODE_TOKEN_EXPIRED_RANGE,
+    MSG_STATUS_SUCCEEDED, REQ_KICK_ONLINE_MSG, REQ_PUSH_MSG, REQ_SEND_MSG,
+    REQ_SUB_USER_ONLINE_STATUS,
 };
 use super::envelope::{SdkType, decode_ws_resp};
 use super::notification::handle_notification_msg;
@@ -39,17 +40,25 @@ pub(super) fn handle_binary_msg(
         }
     };
 
-    // 如果有正在等待该 msg_incr 的请求，直接把回包交还给它
+    // 如果有正在等待该 msg_incr 的请求，先把回包交还给它；
+    // 若同时携带 Token 失效/被踢错误码，仍需继续触发掉线事件并终止 WS 循环。
+    let is_token_err = resp.err_code != 0 && ERR_CODE_TOKEN_EXPIRED_RANGE.contains(&resp.err_code);
     if let Some(tx) = pending.lock().unwrap().remove(&resp.msg_incr) {
-        let _ = tx.send(resp);
-        return false;
+        let _ = tx.send(resp.clone());
+        if !is_token_err {
+            return false;
+        }
     }
 
     // 2. 检查服务端业务错误码（Token 失效/过期/被踢）
     if resp.err_code != 0 {
         log::warn!("server error: code={}, msg={}", resp.err_code, resp.err_msg);
-        if ERR_CODE_TOKEN_EXPIRED_RANGE.contains(&resp.err_code) {
-            let _ = event_tx.send(SdkEvent::UserTokenExpired);
+        if is_token_err {
+            if resp.err_code == ERR_CODE_KICKED_TOKEN {
+                let _ = event_tx.send(SdkEvent::KickedOffline);
+            } else {
+                let _ = event_tx.send(SdkEvent::UserTokenExpired);
+            }
             return true;
         }
         return false;
@@ -136,8 +145,9 @@ fn handle_push_messages(
                             &[],
                         );
                     }
+                    let prev_seq = db.get_conv_seq(conv_id).unwrap_or(0);
                     advance_conv_seq(db, conv_id, &persist_msgs);
-                    update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs);
+                    update_conv_from_msgs(db, self_user_id, conv_id, &persist_msgs, prev_seq);
                 }
                 Err(e) => log::error!("save push msgs failed (conv={conv_id}): {e}"),
             }

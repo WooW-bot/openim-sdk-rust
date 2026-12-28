@@ -96,6 +96,16 @@ impl LocalDb {
         Ok(())
     }
 
+    /// 以服务端 maxSeq - hasReadSeq 为准覆写指定会话未读数
+    pub fn set_unread_count(&self, conversation_id: &str, unread_count: i64) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "UPDATE local_conversations SET unread_count = ?1 WHERE conversation_id = ?2 AND unread_count != ?1",
+            params![unread_count.max(0), conversation_id],
+        )?;
+        Ok(())
+    }
+
     /// 读取某会话本地已同步到的最大 seq（不存在则返回 0）
     pub fn get_conv_seq(&self, conversation_id: &str) -> Result<i64> {
         let conn = self.lock_conn()?;

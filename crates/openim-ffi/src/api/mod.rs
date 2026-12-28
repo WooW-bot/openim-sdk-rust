@@ -97,6 +97,7 @@ pub async fn login_with_token(
     let mut guard = state().write().await;
     match res {
         Ok((http, db, client)) => {
+            let http = http.with_event_tx(client.event_sender());
             let http_warm = http.clone();
             let db_warm = Arc::clone(&db);
             let uid_warm = user_id.clone();
@@ -133,7 +134,18 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
         client.subscribe()
     };
 
-    while let Ok(ev) = rx.recv().await {
+    loop {
+        let ev = match rx.recv().await {
+            Ok(ev) => ev,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                eprintln!("[openim-ffi] listen_events lagged, skipped {skipped} events");
+                continue;
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                eprintln!("[openim-ffi] listen_events channel closed");
+                break;
+            }
+        };
         let ffi_ev = match ev {
             SdkEvent::Connected => FfiEvent::Connected,
             SdkEvent::Disconnected(reason) => FfiEvent::Disconnected { reason },

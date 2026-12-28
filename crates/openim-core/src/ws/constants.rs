@@ -16,8 +16,10 @@ pub const REQ_SET_BACKGROUND_STATUS: i32 = 2004;
 /// 订阅/取消订阅用户在线状态及状态变更推送（WsSubUserOnlineStatus）
 pub const REQ_SUB_USER_ONLINE_STATUS: i32 = 2005;
 
-/// Token 失效/过期/被踢等需要强制终止长连接的错误码范围
-pub const ERR_CODE_TOKEN_EXPIRED_RANGE: std::ops::RangeInclusive<i32> = 1501..=1506;
+/// Token 失效/过期/被踢等需要强制终止长连接的错误码范围（含 1507 tokenNotExist）
+pub const ERR_CODE_TOKEN_EXPIRED_RANGE: std::ops::RangeInclusive<i32> = 1501..=1507;
+/// 被踢下线导致 Token 失效的错误码（ThekickedOutTokenIsInvalid）
+pub const ERR_CODE_KICKED_TOKEN: i32 = 1506;
 
 /// 会话类型：单聊（SingleChatType）
 pub const SESSION_TYPE_SINGLE: i32 = 1;

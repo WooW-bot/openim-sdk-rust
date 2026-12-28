@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -610967549;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1856658117;
 
 // Section: executor
 
@@ -5277,6 +5277,41 @@ fn wire__crate__api__group__sync_group_members_impl(
         },
     )
 }
+fn wire__crate__api__message__sync_messages_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sync_messages",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::message::sync_messages().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__group__transfer_group_owner_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -6208,6 +6243,13 @@ impl SseDecode for u32 {
     }
 }
 
+impl SseDecode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        deserializer.cursor.read_u64::<NativeEndian>().unwrap()
+    }
+}
+
 impl SseDecode for u8 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6649,16 +6691,17 @@ fn pde_ffi_dispatcher_primary_impl(
             data_len,
         ),
         131 => wire__crate__api__group__sync_group_members_impl(port, ptr, rust_vec_len, data_len),
-        132 => {
+        132 => wire__crate__api__message__sync_messages_impl(port, ptr, rust_vec_len, data_len),
+        133 => {
             wire__crate__api__group__transfer_group_owner_impl(port, ptr, rust_vec_len, data_len)
         }
-        133 => wire__crate__api__un_init_sdk_impl(port, ptr, rust_vec_len, data_len),
-        134 => {
+        134 => wire__crate__api__un_init_sdk_impl(port, ptr, rust_vec_len, data_len),
+        135 => {
             wire__crate__api__user__unsubscribe_users_status_impl(port, ptr, rust_vec_len, data_len)
         }
-        135 => wire__crate__api__update_fcm_token_impl(port, ptr, rust_vec_len, data_len),
-        136 => wire__crate__api__update_token_and_reconnect_impl(port, ptr, rust_vec_len, data_len),
-        137 => wire__crate__api__upload_file_impl(port, ptr, rust_vec_len, data_len),
+        136 => wire__crate__api__update_fcm_token_impl(port, ptr, rust_vec_len, data_len),
+        137 => wire__crate__api__update_token_and_reconnect_impl(port, ptr, rust_vec_len, data_len),
+        138 => wire__crate__api__upload_file_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -7638,6 +7681,13 @@ impl SseEncode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u32::<NativeEndian>(self).unwrap();
+    }
+}
+
+impl SseEncode for u64 {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        serializer.cursor.write_u64::<NativeEndian>(self).unwrap();
     }
 }
 

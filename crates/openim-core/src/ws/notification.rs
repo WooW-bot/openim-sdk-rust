@@ -30,10 +30,10 @@ struct ConvIdTips {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RevokeTips {
-    #[serde(rename = "conversationID")]
+    #[serde(rename = "conversationID", default)]
     conversation_id: String,
     seq: i64,
-    #[serde(rename = "revokerUserID", default)]
+    #[serde(rename = "revokerUserID", alias = "revokerID", default)]
     revoker_user_id: String,
 }
 
@@ -73,20 +73,31 @@ pub(super) fn handle_revoke_notification(
     match serde_json::from_slice::<NotifyWrapper>(&m.content) {
         Ok(wrapper) => match serde_json::from_str::<RevokeTips>(&wrapper.detail) {
             Ok(tips) => {
-                if let Err(e) = db.mark_message_revoked(
-                    &tips.conversation_id,
-                    tips.seq,
-                    &tips.revoker_user_id,
-                ) {
+                let conv_id = if !tips.conversation_id.is_empty() {
+                    tips.conversation_id
+                } else if !m.group_id.is_empty() {
+                    format!("sg_{}", m.group_id)
+                } else if !m.send_id.is_empty() && !m.recv_id.is_empty() {
+                    if m.send_id <= m.recv_id {
+                        format!("si_{}_{}", m.send_id, m.recv_id)
+                    } else {
+                        format!("si_{}_{}", m.recv_id, m.send_id)
+                    }
+                } else {
+                    log::warn!("revoke notification missing conversationID: {}", wrapper.detail);
+                    return;
+                };
+                if let Err(e) =
+                    db.mark_message_revoked(&conv_id, tips.seq, &tips.revoker_user_id)
+                {
                     log::error!(
-                        "mark_message_revoked failed (conv={}, seq={}): {e}",
-                        tips.conversation_id,
+                        "mark_message_revoked failed (conv={conv_id}, seq={}): {e}",
                         tips.seq
                     );
                 }
                 if let Some(tx) = event_tx {
                     let _ = tx.send(SdkEvent::MsgRevoked {
-                        conversation_id: tips.conversation_id,
+                        conversation_id: conv_id,
                         seq: tips.seq,
                     });
                 }
@@ -147,10 +158,22 @@ fn handle_read_receipt(
     let Ok(tips) = serde_json::from_str::<MarkAsReadTips>(detail) else {
         return;
     };
-    if tips.conversation_id.is_empty()
-        || !tips.conversation_id.starts_with("si_")
-        || tips.mark_as_read_user_id == self_user_id
-    {
+    if tips.conversation_id.is_empty() {
+        return;
+    }
+    // 本人在其他端已读（单聊与群聊通用）：同步清零本地未读数并刷新会话列表
+    if tips.mark_as_read_user_id == self_user_id {
+        if let Err(e) = db.clear_unread(&tips.conversation_id) {
+            log::warn!("clear_unread from self read receipt failed: {e}");
+        } else {
+            let _ = event_tx.send(SdkEvent::Notification {
+                content_type: super::constants::NOTIFY_CONVERSATION_REFRESH,
+                detail: String::new(),
+            });
+        }
+        return;
+    }
+    if !tips.conversation_id.starts_with("si_") {
         return;
     }
     if tips.has_read_seq > 0 {

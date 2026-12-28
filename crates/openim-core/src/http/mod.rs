@@ -356,6 +356,7 @@ pub struct OpenimHttpClient {
     client: reqwest::Client,
     api_addr: String,
     token: Option<String>,
+    event_tx: Option<tokio::sync::broadcast::Sender<crate::ws::SdkEvent>>,
 }
 
 impl OpenimHttpClient {
@@ -368,7 +369,17 @@ impl OpenimHttpClient {
             client,
             api_addr: api_addr.trim_end_matches('/').to_string(),
             token,
+            event_tx: None,
         })
+    }
+
+    /// 绑定 SDK 事件广播通道，当 HTTP 接口返回 Token 失效/被踢错误码时自动发出掉线事件。
+    pub fn with_event_tx(
+        mut self,
+        tx: tokio::sync::broadcast::Sender<crate::ws::SdkEvent>,
+    ) -> Self {
+        self.event_tx = Some(tx);
+        self
     }
 
     /// 通用底层 POST：携带 token / operationID，校验 HTTP 状态码并拆包 ApiResp<Resp>
@@ -395,6 +406,16 @@ impl OpenimHttpClient {
         }
 
         let resp: ApiResp<Resp> = http_resp.json().await?;
+        if resp.err_code != 0
+            && crate::ws::constants::ERR_CODE_TOKEN_EXPIRED_RANGE.contains(&resp.err_code)
+            && let Some(ref tx) = self.event_tx
+        {
+            if resp.err_code == crate::ws::constants::ERR_CODE_KICKED_TOKEN {
+                let _ = tx.send(crate::ws::SdkEvent::KickedOffline);
+            } else {
+                let _ = tx.send(crate::ws::SdkEvent::UserTokenExpired);
+            }
+        }
         resp.ensure_ok(&format!("api {path} (op={op_id})"))
     }
 

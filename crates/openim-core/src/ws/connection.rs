@@ -229,9 +229,19 @@ impl WsLoopCtx {
                 payload = self.rx.recv() => {
                     match payload {
                         Some(bytes) => {
-                            if let Err(e) = write.send(WsMessage::Binary(bytes)).await {
-                                log::warn!("WebSocket write error: {e}");
-                                return SessionExit::Disconnected(format!("write error: {e}"));
+                            match tokio::time::timeout(
+                                std::time::Duration::from_secs(10),
+                                write.send(WsMessage::Binary(bytes)),
+                            ).await {
+                                Ok(Ok(())) => {}
+                                Ok(Err(e)) => {
+                                    log::warn!("WebSocket write error: {e}");
+                                    return SessionExit::Disconnected(format!("write error: {e}"));
+                                }
+                                Err(_) => {
+                                    log::warn!("WebSocket write timeout (10s)");
+                                    return SessionExit::Disconnected("write timeout".into());
+                                }
                             }
                         }
                         None => {
@@ -251,9 +261,19 @@ impl WsLoopCtx {
                         return SessionExit::Disconnected("heartbeat timeout".into());
                     }
                     log::debug!("Sending Ping...");
-                    if let Err(e) = write.send(WsMessage::Ping(Default::default())).await {
-                        log::warn!("WebSocket ping error: {e}");
-                        return SessionExit::Disconnected(format!("ping error: {e}"));
+                    match tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        write.send(WsMessage::Ping(Default::default())),
+                    ).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            log::warn!("WebSocket ping error: {e}");
+                            return SessionExit::Disconnected(format!("ping error: {e}"));
+                        }
+                        Err(_) => {
+                            log::warn!("WebSocket ping write timeout (10s)");
+                            return SessionExit::Disconnected("ping timeout".into());
+                        }
                     }
                 }
                 // 分支 4：主动登出信号（或 WsClient 被直接 drop）

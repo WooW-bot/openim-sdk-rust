@@ -149,15 +149,19 @@ pub async fn mark_conversation_read(conversation_id: String) -> Result<()> {
     db.clear_unread(&conversation_id)?;
     let max_seq = db.get_conv_seq(&conversation_id).unwrap_or(0);
     if max_seq > 0 {
-        if let Some(ref uid) = user_id {
+        if let Some(ref uid) = user_id
+            && conversation_id.starts_with("si_")
+        {
             let _ = db.mark_incoming_messages_read_local(&conversation_id, uid, max_seq, &[]);
         }
-        if conversation_id.starts_with("si_")
-            && let (Some(http), Some(user_id)) = (http, user_id) {
-                let _ = http
-                    .mark_conversation_as_read(&user_id, &conversation_id, max_seq, &[])
-                    .await;
+        if let (Some(http), Some(user_id)) = (http, user_id) {
+            if let Err(e) = http
+                .mark_conversation_as_read(&user_id, &conversation_id, max_seq, &[])
+                .await
+            {
+                eprintln!("[openim-ffi] mark_conversation_as_read server failed ({conversation_id}): {e}");
             }
+        }
     }
     Ok(())
 }
