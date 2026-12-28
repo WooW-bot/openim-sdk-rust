@@ -68,6 +68,7 @@ struct StreamTips {
 pub(super) fn handle_revoke_notification(
     db: &LocalDb,
     m: &MsgData,
+    self_user_id: &str,
     event_tx: Option<&broadcast::Sender<SdkEvent>>,
 ) {
     match serde_json::from_slice::<NotifyWrapper>(&m.content) {
@@ -95,11 +96,23 @@ pub(super) fn handle_revoke_notification(
                         tips.seq
                     );
                 }
+                let is_group = conv_id.starts_with("sg_");
+                if is_group {
+                    if let Err(e) = db.recalc_conversation_group_at_type(&conv_id, self_user_id) {
+                        log::warn!("recalc_conversation_group_at_type failed (conv={conv_id}): {e}");
+                    }
+                }
                 if let Some(tx) = event_tx {
                     let _ = tx.send(SdkEvent::MsgRevoked {
                         conversation_id: conv_id,
                         seq: tips.seq,
                     });
+                    if is_group {
+                        let _ = tx.send(SdkEvent::Notification {
+                            content_type: super::constants::NOTIFY_CONVERSATION_REFRESH,
+                            detail: String::new(),
+                        });
+                    }
                 }
             }
             Err(e) => log::warn!("parse RevokeTips failed: {e}, detail={}", wrapper.detail),
@@ -120,7 +133,7 @@ pub(super) fn handle_notification_msg(
 ) {
     let ct = m.content_type;
     if ct == content_type::REVOKE_NOTIFICATION {
-        handle_revoke_notification(db, m, Some(event_tx));
+        handle_revoke_notification(db, m, self_user_id, Some(event_tx));
         return;
     }
 

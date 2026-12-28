@@ -428,4 +428,78 @@ impl LocalDb {
         )?;
         Ok(())
     }
+
+    /// 撤回消息后根据当前未读范围内剩余的未撤回 @ 消息重算 `group_at_type`
+    pub fn recalc_conversation_group_at_type(
+        &self,
+        conversation_id: &str,
+        self_user_id: &str,
+    ) -> Result<i32> {
+        let conn = self.lock_conn()?;
+        let unread_count: i64 = conn
+            .query_row(
+                "SELECT unread_count FROM local_conversations WHERE conversation_id = ?1",
+                params![conversation_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+
+        let next_at_type = if unread_count <= 0 || !conversation_id.starts_with("sg_") {
+            group_at_type::AT_NORMAL
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT send_id, content_type, content FROM local_messages
+                 WHERE conversation_id = ?1
+                   AND (content_type < ?3 OR content_type = ?4)
+                 ORDER BY seq DESC LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    conversation_id,
+                    unread_count,
+                    crate::ws::constants::CONTENT_TYPE_NOTIFICATION_MIN,
+                    crate::message::content_type::REVOKE_NOTIFICATION,
+                ],
+                |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i32>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+
+            let mut has_at_me = false;
+            let mut has_at_all = false;
+            for item in rows {
+                let (send_id, ct, content) = item?;
+                if send_id == self_user_id || ct != crate::message::content_type::AT_TEXT {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content)
+                    && let Some(arr) = v.get("atUserList").and_then(|a| a.as_array())
+                {
+                    for uid in arr.iter().filter_map(|x| x.as_str()) {
+                        if uid == self_user_id {
+                            has_at_me = true;
+                        } else if uid.eq_ignore_ascii_case(group_at_type::AT_ALL_TAG) {
+                            has_at_all = true;
+                        }
+                    }
+                }
+            }
+            match (has_at_me, has_at_all) {
+                (true, true) => group_at_type::AT_ALL_AT_ME,
+                (true, false) => group_at_type::AT_ME,
+                (false, true) => group_at_type::AT_ALL,
+                (false, false) => group_at_type::AT_NORMAL,
+            }
+        };
+
+        conn.execute(
+            "UPDATE local_conversations SET group_at_type = ?2 WHERE conversation_id = ?1",
+            params![conversation_id, next_at_type],
+        )?;
+        Ok(next_at_type)
+    }
 }
