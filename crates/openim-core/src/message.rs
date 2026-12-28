@@ -63,6 +63,7 @@ pub mod content_type {
     pub const CLEAR_CONVERSATION: i32 = 1703;
     pub const REVOKE_NOTIFICATION: i32 = 2101;
     pub const DELETE_MSGS_NOTIFICATION: i32 = 2102;
+    pub const BURN_AFTER_READING: i32 = 1701;
     pub const SIGNAL_HAS_READ_RECEIPT: i32 = 2150;
     pub const HAS_READ_RECEIPT: i32 = 2200;
 

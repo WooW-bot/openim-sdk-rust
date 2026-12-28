@@ -22,6 +22,16 @@ struct NotifyWrapper {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BurnAfterReadingTips {
+    #[serde(default)]
+    is_private: Option<bool>,
+    #[serde(default)]
+    burn_duration: Option<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ConvIdTips {
     #[serde(rename = "conversationID", default)]
     conversation_id: String,
@@ -147,6 +157,8 @@ pub(super) fn handle_notification_msg(
         handle_conversation_change(db, ct, detail, self_user_id, event_tx, http);
     } else if ct == content_type::CLEAR_CONVERSATION {
         handle_clear_conversation(db, ct, detail, event_tx);
+    } else if ct == content_type::BURN_AFTER_READING {
+        handle_burn_after_reading(db, m, ct, detail, event_tx);
     } else if FRIEND_NOTIFICATION_RANGE.contains(&ct) {
         handle_friend_notification(db, ct, detail, self_user_id, event_tx, http);
     } else if content_type::is_group_notification(ct) {
@@ -247,6 +259,46 @@ fn handle_conversation_change(
             content_type: ct,
             detail,
         });
+    });
+}
+
+fn handle_burn_after_reading(
+    db: &LocalDb,
+    m: &MsgData,
+    ct: i32,
+    detail: String,
+    event_tx: &broadcast::Sender<SdkEvent>,
+) {
+    let conv_id = if !m.send_id.is_empty() && !m.recv_id.is_empty() {
+        if m.send_id <= m.recv_id {
+            format!("si_{}_{}", m.send_id, m.recv_id)
+        } else {
+            format!("si_{}_{}", m.recv_id, m.send_id)
+        }
+    } else {
+        String::new()
+    };
+    if !conv_id.is_empty()
+        && let Ok(tips) = serde_json::from_str::<BurnAfterReadingTips>(&detail)
+        && let Some(is_private) = tips.is_private
+    {
+        let existing_burn = db
+            .get_multiple_conversation(&[conv_id.clone()])
+            .ok()
+            .and_then(|v| v.into_iter().next())
+            .map(|c| c.burn_duration)
+            .filter(|&d| d > 0)
+            .unwrap_or(30);
+        let burn_duration = tips.burn_duration.filter(|&d| d > 0).unwrap_or(existing_burn);
+        let _ = db.set_conversation_private_chat(&conv_id, is_private, burn_duration);
+        let _ = event_tx.send(SdkEvent::Notification {
+            content_type: NOTIFY_CONVERSATION_REFRESH,
+            detail: conv_id,
+        });
+    }
+    let _ = event_tx.send(SdkEvent::Notification {
+        content_type: ct,
+        detail,
     });
 }
 

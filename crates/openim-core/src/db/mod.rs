@@ -298,9 +298,17 @@ impl LocalDb {
         )?;
 
         run_migrations(&mut conn)?;
-        Ok(Self {
+        let db = Self {
             conn: Mutex::new(conn),
-        })
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        if now_ms > 0 {
+            let _ = db.cleanup_expired_burn_messages(now_ms);
+        }
+        Ok(db)
     }
 }
 

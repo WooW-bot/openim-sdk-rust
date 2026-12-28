@@ -632,4 +632,91 @@ impl LocalDb {
         tx.commit()?;
         Ok(())
     }
+
+    /// 清理所有 `local_ex.burnDeadlineMs <= now_ms` 的过期阅后即焚消息，
+    /// 并原子重算受影响会话的最新消息摘要（使用毫秒时间戳，避免秒/毫秒混用）。
+    pub fn cleanup_expired_burn_messages(&self, now_ms: i64) -> Result<usize> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+
+        let mut expired: Vec<(String, i64)> = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT conversation_id, seq, local_ex
+                 FROM local_messages
+                 WHERE local_ex LIKE '%burnDeadlineMs%'",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for item in rows {
+                let (cid, seq, local_ex) = item?;
+                let deadline = serde_json::from_str::<serde_json::Value>(&local_ex)
+                    .ok()
+                    .and_then(|v| v.get("burnDeadlineMs").cloned())
+                    .and_then(|v| match v {
+                        serde_json::Value::Number(n) => n.as_i64(),
+                        serde_json::Value::String(s) => s.parse::<i64>().ok(),
+                        _ => None,
+                    });
+                if let Some(d) = deadline
+                    && d <= now_ms
+                {
+                    expired.push((cid, seq));
+                }
+            }
+        }
+
+        if expired.is_empty() {
+            return Ok(0);
+        }
+
+        let mut affected_cids = std::collections::HashSet::new();
+        for (cid, seq) in &expired {
+            tx.execute(
+                "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
+                params![cid, seq],
+            )?;
+            affected_cids.insert(cid.clone());
+        }
+
+        for cid in affected_cids {
+            let latest: Option<(String, i32, i64)> = tx
+                .query_row(
+                    "SELECT content, content_type, send_time FROM local_messages
+                     WHERE conversation_id = ?1
+                     ORDER BY send_time DESC, seq DESC
+                     LIMIT 1",
+                    params![cid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            match latest {
+                Some((content, content_type, send_time)) => {
+                    tx.execute(
+                        "UPDATE local_conversations
+                         SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
+                         WHERE conversation_id = ?1",
+                        params![cid, content, content_type, send_time],
+                    )?;
+                }
+                None => {
+                    tx.execute(
+                        "UPDATE local_conversations
+                         SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, group_at_type = 0
+                         WHERE conversation_id = ?1",
+                        params![cid],
+                    )?;
+                }
+            }
+        }
+
+        let removed = expired.len();
+        tx.commit()?;
+        Ok(removed)
+    }
 }
