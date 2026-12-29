@@ -258,34 +258,28 @@ impl LocalDb {
             "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
             params![conversation_id, seq],
         )?;
-        let latest: Option<(String, i32, i64)> = tx
-            .query_row(
-                "SELECT content, content_type, send_time FROM local_messages
-                 WHERE conversation_id = ?1
-                 ORDER BY send_time DESC, seq DESC
-                 LIMIT 1",
-                params![conversation_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        match latest {
-            Some((content, content_type, send_time)) => {
-                tx.execute(
-                    "UPDATE local_conversations
-                     SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
-                     WHERE conversation_id = ?1",
-                    params![conversation_id, content, content_type, send_time],
-                )?;
-            }
-            None => {
-                tx.execute(
-                    "UPDATE local_conversations
-                     SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, group_at_type = 0
-                     WHERE conversation_id = ?1",
-                    params![conversation_id],
-                )?;
-            }
-        }
+        refresh_conversation_latest_tx(&tx, conversation_id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 按 client_msg_id 删除本地指定会话的单条消息（同时清理 local_sending_messages 与 local_messages，用于 seq == 0 的纯本地/发送失败消息），并原子更新会话摘要
+    pub fn delete_message_by_client_msg_id(
+        &self,
+        conversation_id: &str,
+        client_msg_id: &str,
+    ) -> Result<()> {
+        let mut conn = self.lock_conn()?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM local_sending_messages WHERE conversation_id = ?1 AND client_msg_id = ?2",
+            params![conversation_id, client_msg_id],
+        )?;
+        tx.execute(
+            "DELETE FROM local_messages WHERE conversation_id = ?1 AND client_msg_id = ?2",
+            params![conversation_id, client_msg_id],
+        )?;
+        refresh_conversation_latest_tx(&tx, conversation_id)?;
         tx.commit()?;
         Ok(())
     }
@@ -719,4 +713,39 @@ impl LocalDb {
         tx.commit()?;
         Ok(removed)
     }
+}
+
+fn refresh_conversation_latest_tx(
+    tx: &rusqlite::Transaction<'_>,
+    conversation_id: &str,
+) -> Result<()> {
+    let latest: Option<(String, i32, i64)> = tx
+        .query_row(
+            "SELECT content, content_type, send_time FROM local_messages
+             WHERE conversation_id = ?1
+             ORDER BY send_time DESC, seq DESC
+             LIMIT 1",
+            params![conversation_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    match latest {
+        Some((content, content_type, send_time)) => {
+            tx.execute(
+                "UPDATE local_conversations
+                 SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
+                 WHERE conversation_id = ?1",
+                params![conversation_id, content, content_type, send_time],
+            )?;
+        }
+        None => {
+            tx.execute(
+                "UPDATE local_conversations
+                 SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, group_at_type = 0
+                 WHERE conversation_id = ?1",
+                params![conversation_id],
+            )?;
+        }
+    }
+    Ok(())
 }

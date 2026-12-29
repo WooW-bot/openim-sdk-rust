@@ -937,6 +937,39 @@ mod tests {
         db.update_sending_message_status("cm_1", 3).unwrap();
         db.remove_sending_message("cm_1").unwrap();
 
+        // 验证按 client_msg_id 删除 seq == 0 的发送失败消息与本地消息
+        let failed_a = StoredMessage {
+            conversation_id: "si_u1_u2".into(),
+            seq: 0,
+            server_msg_id: "".into(),
+            client_msg_id: "cm_fail_a".into(),
+            send_id: "u1".into(),
+            content_type: 101,
+            content: r#"{"content":"fail a"}"#.into(),
+            send_time: 1010,
+            status: 3,
+            local_ex: "".into(),
+        };
+        let failed_b = StoredMessage {
+            client_msg_id: "cm_fail_b".into(),
+            content: r#"{"content":"fail b"}"#.into(),
+            send_time: 1020,
+            ..failed_a.clone()
+        };
+        db.insert_sending_message(&failed_a, "u2", "", 1).unwrap();
+        db.insert_sending_message(&failed_b, "u2", "", 1).unwrap();
+        db.insert_local_message(&failed_a, "u2").unwrap();
+        db.delete_message_by_client_msg_id("si_u1_u2", "cm_fail_a")
+            .unwrap();
+        let remaining_sending = db.list_sending_messages("si_u1_u2").unwrap();
+        assert_eq!(remaining_sending.len(), 1);
+        assert_eq!(remaining_sending[0].client_msg_id, "cm_fail_b");
+        assert!(db
+            .list_messages("si_u1_u2", 10)
+            .unwrap()
+            .into_iter()
+            .all(|m| m.client_msg_id != "cm_fail_a"));
+
         db.insert_local_message(
             &StoredMessage {
                 conversation_id: "si_u1_u2".into(),

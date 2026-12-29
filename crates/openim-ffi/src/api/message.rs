@@ -388,6 +388,15 @@ pub async fn delete_message(conversation_id: String, seq: i64) -> Result<()> {
     db.delete_message(&conversation_id, seq)
 }
 
+/// 22b. 按 client_msg_id 删除本地指定消息（用于 seq == 0 的纯本地/发送失败消息）
+pub async fn delete_message_by_client_msg_id(
+    conversation_id: String,
+    client_msg_id: String,
+) -> Result<()> {
+    let db = get_db().await?;
+    db.delete_message_by_client_msg_id(&conversation_id, &client_msg_id)
+}
+
 /// 23. 清空会话消息（同时清空服务端与本地）
 pub async fn clear_conversation_messages(conversation_id: String) -> Result<()> {
     let (http, user_id) = get_http_and_user().await?;
