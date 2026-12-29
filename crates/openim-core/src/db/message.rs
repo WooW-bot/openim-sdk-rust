@@ -219,6 +219,60 @@ impl LocalDb {
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
 
+        // Load burn-after-reading toggle timeline (seq, is_private, duration_sec)
+        // so unread messages sent BEFORE burn mode was enabled do not burn.
+        let burn_events: Vec<(i64, bool, Option<i64>)> = if burn_duration_sec.is_some() {
+            let mut ev_stmt = tx.prepare(
+                "SELECT seq, content FROM local_messages
+                 WHERE conversation_id = ?1 AND content_type = ?2
+                 ORDER BY seq ASC",
+            )?;
+            let rows = ev_stmt.query_map(
+                params![conversation_id, crate::message::content_type::BURN_AFTER_READING],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )?;
+            let mut events = Vec::new();
+            for row in rows {
+                let (ev_seq, content) = row?;
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
+                    let detail_val = v
+                        .get("detail")
+                        .and_then(|d| d.as_str())
+                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                        .unwrap_or(v);
+                    if let Some(is_priv) = detail_val.get("isPrivate").and_then(|b| b.as_bool()) {
+                        let dur = detail_val
+                            .get("burnDuration")
+                            .and_then(|d| d.as_i64())
+                            .filter(|&d| d > 0);
+                        events.push((ev_seq, is_priv, dur));
+                    }
+                }
+            }
+            events
+        } else {
+            Vec::new()
+        };
+
+        let burn_duration_for_seq = |msg_seq: i64| -> Option<i64> {
+            let default_dur = burn_duration_sec?;
+            if burn_events.is_empty() {
+                return Some(default_dur);
+            }
+            let mut active = false;
+            let mut dur = default_dur;
+            for &(ev_seq, is_priv, ev_dur) in &burn_events {
+                if ev_seq > msg_seq {
+                    break;
+                }
+                active = is_priv;
+                if let Some(d) = ev_dur {
+                    dur = d;
+                }
+            }
+            if active { Some(dur) } else { None }
+        };
+
         let mut to_update: Vec<(i64, String, String)> = Vec::new();
         {
             let mut stmt = tx.prepare(
@@ -257,9 +311,9 @@ impl LocalDb {
                     continue;
                 }
                 map.insert("isRead".to_string(), serde_json::Value::Bool(true));
-                if let Some(dur_sec) = burn_duration_sec
-                    && content_type < crate::message::content_type::NOTIFICATION_BEGIN
+                if content_type < crate::message::content_type::NOTIFICATION_BEGIN
                     && !map.contains_key("burnDeadlineMs")
+                    && let Some(dur_sec) = burn_duration_for_seq(seq)
                 {
                     map.insert(
                         "burnDeadlineMs".to_string(),
