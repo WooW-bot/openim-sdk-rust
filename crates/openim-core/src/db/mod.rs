@@ -292,6 +292,9 @@ impl LocalDb {
             );
             CREATE INDEX IF NOT EXISTS idx_local_messages_client_msg_id
                 ON local_messages(client_msg_id);
+            CREATE INDEX IF NOT EXISTS idx_local_messages_burn_deadline
+                ON local_messages(conversation_id, seq)
+                WHERE local_ex LIKE '%burnDeadlineMs%';
             CREATE INDEX IF NOT EXISTS idx_local_conversations_sort
                 ON local_conversations(is_pinned, latest_msg_send_time);
             ",
