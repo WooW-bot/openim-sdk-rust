@@ -20,6 +20,7 @@ pub mod content_type {
     pub const ADVANCED_TEXT: i32 = 117;
     pub const MARKDOWN_TEXT: i32 = 118;
     pub const STREAM: i32 = 143;
+    pub const NOTIFICATION_BEGIN: i32 = 1000;
 
     // 好友通知 (1201-1210)
     pub const FRIEND_APPLICATION_APPROVED: i32 = 1201;

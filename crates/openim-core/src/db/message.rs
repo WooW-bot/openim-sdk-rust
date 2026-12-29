@@ -194,22 +194,48 @@ impl LocalDb {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
+        // Check if this single chat has burn-after-reading enabled so both
+        // sender (on receipt of ct=2200) and receiver start the countdown
+        // immediately in SQLite even when not inside the chat page.
+        let burn_duration_sec: Option<i64> = if conversation_id.starts_with("si_") {
+            tx.query_row(
+                "SELECT is_private_chat, burn_duration FROM local_conversations WHERE conversation_id = ?1",
+                params![conversation_id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+            .and_then(|(is_private, dur)| {
+                if is_private != 0 {
+                    Some(if dur > 0 { dur } else { 30 })
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+
         let mut to_update: Vec<(i64, String, String)> = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT seq, client_msg_id, send_id, local_ex FROM local_messages WHERE conversation_id = ?1",
+                "SELECT seq, client_msg_id, send_id, content_type, local_ex FROM local_messages WHERE conversation_id = ?1",
             )?;
             let rows = stmt.query_map(params![conversation_id], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
+                    r.get::<_, i32>(3)?,
+                    r.get::<_, String>(4)?,
                 ))
             })?;
 
             for row in rows {
-                let (seq, client_msg_id, send_id, local_ex) = row?;
+                let (seq, client_msg_id, send_id, content_type, local_ex) = row?;
                 if let Some(uid) = include_send_id
                     && send_id != uid
                 {
@@ -231,6 +257,15 @@ impl LocalDb {
                     continue;
                 }
                 map.insert("isRead".to_string(), serde_json::Value::Bool(true));
+                if let Some(dur_sec) = burn_duration_sec
+                    && content_type < crate::message::content_type::NOTIFICATION_BEGIN
+                    && !map.contains_key("burnDeadlineMs")
+                {
+                    map.insert(
+                        "burnDeadlineMs".to_string(),
+                        serde_json::Value::Number((now_ms + dur_sec * 1000).into()),
+                    );
+                }
                 let new_local_ex = serde_json::Value::Object(map).to_string();
                 to_update.push((seq, client_msg_id, new_local_ex));
             }
