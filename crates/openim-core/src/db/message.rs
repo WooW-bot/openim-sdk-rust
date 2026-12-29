@@ -220,8 +220,10 @@ impl LocalDb {
             .unwrap_or(0);
 
         // Load burn-after-reading toggle timeline (seq, is_private, duration_sec)
-        // so unread messages sent BEFORE burn mode was enabled do not burn.
-        let burn_events: Vec<(i64, bool, Option<i64>)> = if burn_duration_sec.is_some() {
+        // for any single chat so:
+        // 1) unread messages sent BEFORE burn mode was enabled do not burn;
+        // 2) messages sent WHILE burn mode was enabled still burn even if toggled off before being read.
+        let burn_events: Vec<(i64, bool, Option<i64>)> = if conversation_id.starts_with("si_") {
             let mut ev_stmt = tx.prepare(
                 "SELECT seq, content FROM local_messages
                  WHERE conversation_id = ?1 AND content_type = ?2
@@ -255,12 +257,11 @@ impl LocalDb {
         };
 
         let burn_duration_for_seq = |msg_seq: i64| -> Option<i64> {
-            let default_dur = burn_duration_sec?;
             if burn_events.is_empty() {
-                return Some(default_dur);
+                return burn_duration_sec;
             }
             let mut active = false;
-            let mut dur = default_dur;
+            let mut dur = burn_duration_sec.unwrap_or(30);
             for &(ev_seq, is_priv, ev_dur) in &burn_events {
                 if ev_seq > msg_seq {
                     break;
