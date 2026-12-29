@@ -83,7 +83,7 @@ pub(super) struct WsLoopCtx {
     pub db: Arc<LocalDb>,
     pub event_tx: broadcast::Sender<SdkEvent>,
     pub online_statuses: OnlineStatusMap,
-    pub rx: mpsc::Receiver<Vec<u8>>,
+    pub rx: mpsc::Receiver<(String, Vec<u8>)>,
     pub shutdown_rx: watch::Receiver<bool>,
     pub reconnect_notify: Arc<Notify>,
     pub backoff: Duration,
@@ -228,7 +228,15 @@ impl WsLoopCtx {
                 // 分支 2：接收业务层要发送的二进制帧（JSON 或 Protobuf）
                 payload = self.rx.recv() => {
                     match payload {
-                        Some(bytes) => {
+                        Some((msg_incr, bytes)) => {
+                            if !msg_incr.is_empty()
+                                && !self.pending.lock().unwrap().contains_key(&msg_incr)
+                            {
+                                log::info!(
+                                    "Dropping stale/timed-out WS frame msg_incr={msg_incr}"
+                                );
+                                continue;
+                            }
                             match tokio::time::timeout(
                                 std::time::Duration::from_secs(10),
                                 write.send(WsMessage::Binary(bytes)),
@@ -362,7 +370,7 @@ mod tests {
 
     fn make_test_ctx() -> (
         WsLoopCtx,
-        mpsc::Sender<Vec<u8>>,
+        mpsc::Sender<(String, Vec<u8>)>,
         watch::Sender<bool>,
         Arc<Notify>,
     ) {

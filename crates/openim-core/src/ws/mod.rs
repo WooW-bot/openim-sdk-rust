@@ -105,7 +105,7 @@ pub struct WsClient {
     token: String,
     platform: Platform,
     sdk_type: SdkType,
-    tx: mpsc::Sender<Vec<u8>>,
+    tx: mpsc::Sender<(String, Vec<u8>)>,
     pending: PendingMap,
     db: Arc<LocalDb>,
     event_tx: broadcast::Sender<SdkEvent>,
@@ -163,7 +163,7 @@ pub async fn connect_with_sdk_type(
     let initial_stream = dial_ws(&url, "Connected", sdk_type).await?;
 
     let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
-    let (tx, rx) = mpsc::channel::<Vec<u8>>(32);
+    let (tx, rx) = mpsc::channel::<(String, Vec<u8>)>(32);
     let (event_tx, _) = broadcast::channel::<SdkEvent>(128);
     let http = http.map(|h| h.with_event_tx(event_tx.clone()));
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -291,7 +291,7 @@ impl WsClient {
             .insert(msg_incr.clone(), resp_tx);
 
         // 2. 发送请求；发送失败时清理残留条目
-        if let Err(e) = self.tx.send(payload).await {
+        if let Err(e) = self.tx.send((msg_incr.clone(), payload)).await {
             self.pending.lock().unwrap().remove(&msg_incr);
             return Err(e.into());
         }
