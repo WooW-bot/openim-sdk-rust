@@ -105,6 +105,40 @@ pub async fn login_with_token(
                 let _ = sync_all_caches(&http_warm, &db_warm, &uid_warm).await;
             });
 
+            // Global burn-after-reading expiration scheduler (Telegram/Signal style):
+            // deletes expired messages and notifies Dart to refresh conversation rows
+            // even while the user is not inside that chat page.
+            let db_burn = Arc::clone(&db);
+            let tx_burn = client.event_sender();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(2));
+                loop {
+                    ticker.tick().await;
+                    let still_active = state()
+                        .read()
+                        .await
+                        .db
+                        .as_ref()
+                        .map(|d| Arc::ptr_eq(d, &db_burn))
+                        .unwrap_or(false);
+                    if !still_active {
+                        break;
+                    }
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
+                    if let Ok(cids) = db_burn.cleanup_expired_burn_messages_with_cids(now_ms) {
+                        for cid in cids {
+                            let _ = tx_burn.send(openim_core::ws::SdkEvent::Notification {
+                                content_type: 1701,
+                                detail: serde_json::json!({ "conversationID": cid }).to_string(),
+                            });
+                        }
+                    }
+                }
+            });
+
             guard.client = Some(Arc::new(client));
             guard.db = Some(db);
             guard.http = Some(http);

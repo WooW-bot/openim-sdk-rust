@@ -630,6 +630,11 @@ impl LocalDb {
     /// 清理所有 `local_ex.burnDeadlineMs <= now_ms` 的过期阅后即焚消息，
     /// 并原子重算受影响会话的最新消息摘要（使用毫秒时间戳，避免秒/毫秒混用）。
     pub fn cleanup_expired_burn_messages(&self, now_ms: i64) -> Result<usize> {
+        Ok(self.cleanup_expired_burn_messages_with_cids(now_ms)?.len())
+    }
+
+    /// 清理所有过期阅后即焚消息，返回受影响的 `conversation_id` 列表。
+    pub fn cleanup_expired_burn_messages_with_cids(&self, now_ms: i64) -> Result<Vec<String>> {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
@@ -666,7 +671,7 @@ impl LocalDb {
         }
 
         if expired.is_empty() {
-            return Ok(0);
+            return Ok(Vec::new());
         }
 
         let mut affected_cids = std::collections::HashSet::new();
@@ -678,40 +683,12 @@ impl LocalDb {
             affected_cids.insert(cid.clone());
         }
 
-        for cid in affected_cids {
-            let latest: Option<(String, i32, i64)> = tx
-                .query_row(
-                    "SELECT content, content_type, send_time FROM local_messages
-                     WHERE conversation_id = ?1
-                     ORDER BY send_time DESC, seq DESC
-                     LIMIT 1",
-                    params![cid],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?;
-            match latest {
-                Some((content, content_type, send_time)) => {
-                    tx.execute(
-                        "UPDATE local_conversations
-                         SET latest_msg = ?2, latest_msg_content_type = ?3, latest_msg_send_time = ?4
-                         WHERE conversation_id = ?1",
-                        params![cid, content, content_type, send_time],
-                    )?;
-                }
-                None => {
-                    tx.execute(
-                        "UPDATE local_conversations
-                         SET latest_msg = '', latest_msg_content_type = 0, latest_msg_send_time = 0, group_at_type = 0
-                         WHERE conversation_id = ?1",
-                        params![cid],
-                    )?;
-                }
-            }
+        for cid in &affected_cids {
+            refresh_conversation_latest_tx(&tx, cid)?;
         }
 
-        let removed = expired.len();
         tx.commit()?;
-        Ok(removed)
+        Ok(affected_cids.into_iter().collect())
     }
 }
 
