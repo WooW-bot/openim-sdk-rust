@@ -75,6 +75,10 @@ pub enum SdkEvent {
         user_id: String,
         platform_ids: Vec<i32>,
     },
+    UploadProgress {
+        client_msg_id: String,
+        progress: i32,
+    },
     StreamMsg {
         conversation_id: String,
         client_msg_id: String,

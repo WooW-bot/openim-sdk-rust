@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1856658117;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -939582440;
 
 // Section: executor
 
@@ -5538,6 +5538,49 @@ fn wire__crate__api__upload_file_impl(
         },
     )
 }
+fn wire__crate__api__upload_file_with_progress_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "upload_file_with_progress",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_file_path = <String>::sse_decode(&mut deserializer);
+            let api_file_name = <Option<String>>::sse_decode(&mut deserializer);
+            let api_client_msg_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::upload_file_with_progress(
+                            api_file_path,
+                            api_file_name,
+                            api_client_msg_id,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 
 // Section: dart2rust
 
@@ -5750,6 +5793,14 @@ impl SseDecode for crate::api::types::FfiEvent {
                 };
             }
             10 => {
+                let mut var_clientMsgId = <String>::sse_decode(deserializer);
+                let mut var_progress = <i32>::sse_decode(deserializer);
+                return crate::api::types::FfiEvent::UploadProgress {
+                    client_msg_id: var_clientMsgId,
+                    progress: var_progress,
+                };
+            }
+            11 => {
                 let mut var_conversationId = <String>::sse_decode(deserializer);
                 let mut var_clientMsgId = <String>::sse_decode(deserializer);
                 let mut var_startIndex = <i64>::sse_decode(deserializer);
@@ -6702,6 +6753,7 @@ fn pde_ffi_dispatcher_primary_impl(
         136 => wire__crate__api__update_fcm_token_impl(port, ptr, rust_vec_len, data_len),
         137 => wire__crate__api__update_token_and_reconnect_impl(port, ptr, rust_vec_len, data_len),
         138 => wire__crate__api__upload_file_impl(port, ptr, rust_vec_len, data_len),
+        139 => wire__crate__api__upload_file_with_progress_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6902,6 +6954,15 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::FfiEvent {
                 platform_ids.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::types::FfiEvent::UploadProgress {
+                client_msg_id,
+                progress,
+            } => [
+                10.into_dart(),
+                client_msg_id.into_into_dart().into_dart(),
+                progress.into_into_dart().into_dart(),
+            ]
+            .into_dart(),
             crate::api::types::FfiEvent::StreamMsg {
                 conversation_id,
                 client_msg_id,
@@ -6909,7 +6970,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::FfiEvent {
                 packets,
                 end,
             } => [
-                10.into_dart(),
+                11.into_dart(),
                 conversation_id.into_into_dart().into_dart(),
                 client_msg_id.into_into_dart().into_dart(),
                 start_index.into_into_dart().into_dart(),
@@ -7324,6 +7385,14 @@ impl SseEncode for crate::api::types::FfiEvent {
                 <String>::sse_encode(user_id, serializer);
                 <Vec<i32>>::sse_encode(platform_ids, serializer);
             }
+            crate::api::types::FfiEvent::UploadProgress {
+                client_msg_id,
+                progress,
+            } => {
+                <i32>::sse_encode(10, serializer);
+                <String>::sse_encode(client_msg_id, serializer);
+                <i32>::sse_encode(progress, serializer);
+            }
             crate::api::types::FfiEvent::StreamMsg {
                 conversation_id,
                 client_msg_id,
@@ -7331,7 +7400,7 @@ impl SseEncode for crate::api::types::FfiEvent {
                 packets,
                 end,
             } => {
-                <i32>::sse_encode(10, serializer);
+                <i32>::sse_encode(11, serializer);
                 <String>::sse_encode(conversation_id, serializer);
                 <String>::sse_encode(client_msg_id, serializer);
                 <i64>::sse_encode(start_index, serializer);

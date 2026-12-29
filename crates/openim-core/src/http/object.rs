@@ -98,12 +98,16 @@ fn resolve_part_url(base_url: &str, part_url: &str) -> String {
 }
 
 impl OpenimHttpClient {
-    async fn put_object_part(
+    #[allow(clippy::too_many_arguments)]
+    async fn put_object_part_with_progress(
         &self,
         base_sign: &AuthSignParts,
         part: &SignPart,
         chunk: &[u8],
         part_number: i32,
+        sent_before: u64,
+        total_size: u64,
+        on_progress: &std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>,
     ) -> Result<()> {
         let raw_url = resolve_part_url(&base_sign.url, &part.url);
         let mut req = self.client.put(&raw_url);
@@ -123,9 +127,29 @@ impl OpenimHttpClient {
             }
         }
 
+        const STREAM_SLICE: usize = 64 * 1024;
+        let data = std::sync::Arc::new(chunk.to_vec());
+        let data_len = data.len();
+        let cb = std::sync::Arc::clone(on_progress);
+        let body_stream = futures_util::stream::unfold(0usize, move |offset| {
+            let data = std::sync::Arc::clone(&data);
+            let cb = std::sync::Arc::clone(&cb);
+            async move {
+                if offset >= data_len {
+                    return None;
+                }
+                let end = (offset + STREAM_SLICE).min(data_len);
+                let slice = data[offset..end].to_vec();
+                let uploaded = (sent_before + end as u64).min(total_size.saturating_sub(1));
+                cb(uploaded, total_size);
+                Some((Ok::<Vec<u8>, std::io::Error>(slice), end))
+            }
+        });
+
         let put_resp = req
             .timeout(HTTP_UPLOAD_TIMEOUT)
-            .body(chunk.to_vec())
+            .header(reqwest::header::CONTENT_LENGTH, data_len)
+            .body(reqwest::Body::wrap_stream(body_stream))
             .send()
             .await?;
         if !put_resp.status().is_success() {
@@ -145,6 +169,21 @@ impl OpenimHttpClient {
         file_name: &str,
         content_type: &str,
         bytes: &[u8],
+    ) -> Result<String> {
+        let noop: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
+            std::sync::Arc::new(|_, _| {});
+        self.upload_file_with_progress(user_id, file_name, content_type, bytes, noop)
+            .await
+    }
+
+    /// 带真实字节级进度回调的流式上传（每 64KB 分片上报 `(uploaded_bytes, total_bytes)`）
+    pub async fn upload_file_with_progress(
+        &self,
+        user_id: &str,
+        file_name: &str,
+        content_type: &str,
+        bytes: &[u8],
+        on_progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync>,
     ) -> Result<String> {
         if bytes.is_empty() {
             anyhow::bail!("cannot upload empty file");
@@ -181,6 +220,7 @@ impl OpenimHttpClient {
 
         // 如果服务端返回了 url 且没有 upload 凭证，说明命中秒传，直接返回
         if !init.url.is_empty() && init.upload.is_none() {
+            on_progress(bytes.len() as u64, bytes.len() as u64);
             return Ok(init.url);
         }
 
@@ -225,13 +265,24 @@ impl OpenimHttpClient {
             }
         }
 
+        let total_u64 = bytes.len() as u64;
+        let mut sent_before: u64 = 0;
         for (idx, chunk) in bytes.chunks(part_size).enumerate() {
             let part_number = (idx + 1) as i32;
             let part = sign_by_part
                 .get(&part_number)
                 .ok_or_else(|| anyhow::anyhow!("missing sign part for part {part_number}"))?;
-            self.put_object_part(&base_sign, part, chunk, part_number)
-                .await?;
+            self.put_object_part_with_progress(
+                &base_sign,
+                part,
+                chunk,
+                part_number,
+                sent_before,
+                total_u64,
+                &on_progress,
+            )
+            .await?;
+            sent_before += chunk.len() as u64;
         }
 
         let complete_body = serde_json::json!({
@@ -244,6 +295,7 @@ impl OpenimHttpClient {
         let done: CompleteResp = self
             .post("/object/complete_multipart_upload", &complete_body)
             .await?;
+        on_progress(total_u64, total_u64);
         Ok(done.url)
     }
 }

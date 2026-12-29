@@ -130,6 +130,8 @@ fn handle_push_messages(
     http: Option<&OpenimHttpClient>,
 ) {
     for (conv_id, pull) in &push.msgs {
+        let mut pre_read_ids: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
         let persist_msgs: Vec<MsgData> = pull.msgs.iter().filter(|m| m.seq > 0).cloned().collect();
         if !persist_msgs.is_empty() {
             // 仅在消息落库成功后推进 conv_seq 与会话摘要，避免写失败时后续离线同步漏消息
@@ -137,13 +139,14 @@ fn handle_push_messages(
                 Ok(()) => {
                     if let Ok(peer_seq) = db.get_peer_read_seq(conv_id)
                         && peer_seq > 0
-                    {
-                        let _ = db.mark_messages_read_local(
+                        && let Ok(updated) = db.mark_messages_read_local(
                             conv_id,
                             Some(self_user_id),
                             peer_seq,
                             &[],
-                        );
+                        )
+                    {
+                        pre_read_ids.extend(updated);
                     }
                     let prev_seq = db.get_conv_seq(conv_id).unwrap_or(0);
                     advance_conv_seq(db, conv_id, &persist_msgs);
@@ -156,6 +159,11 @@ fn handle_push_messages(
             if m.content_type >= CONTENT_TYPE_NOTIFICATION_MIN {
                 handle_notification_msg(db, m, event_tx, self_user_id, http);
             }
+            let local_ex = if pre_read_ids.contains(&m.client_msg_id) {
+                r#"{"isRead":true}"#.to_string()
+            } else {
+                String::new()
+            };
             let _ = event_tx.send(SdkEvent::NewMessage(StoredMessage {
                 conversation_id: conv_id.clone(),
                 seq: m.seq,
@@ -166,7 +174,7 @@ fn handle_push_messages(
                 content: String::from_utf8_lossy(&m.content).into_owned(),
                 send_time: m.send_time,
                 status: MSG_STATUS_SUCCEEDED,
-                local_ex: String::new(),
+                local_ex,
             }));
             log::debug!(
                 "PushMsg [conv={conv_id} seq={}] from={} content={}",

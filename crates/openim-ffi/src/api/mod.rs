@@ -201,6 +201,13 @@ pub async fn listen_events(sink: StreamSink<FfiEvent>) -> Result<()> {
                 user_id,
                 platform_ids,
             },
+            SdkEvent::UploadProgress {
+                client_msg_id,
+                progress,
+            } => FfiEvent::UploadProgress {
+                client_msg_id,
+                progress,
+            },
             SdkEvent::StreamMsg {
                 conversation_id,
                 client_msg_id,
@@ -515,6 +522,75 @@ pub async fn upload_file(file_path: String, file_name: Option<String>) -> Result
     let (url, _, _, _, _) =
         upload_local_file(&http, &user_id, &file_path, "upload.bin", override_name).await?;
     Ok(url)
+}
+
+/// 上传文件/图片并通过事件流上报真实字节级进度（节流至变化 >= 1%）
+pub async fn upload_file_with_progress(
+    file_path: String,
+    file_name: Option<String>,
+    client_msg_id: String,
+) -> Result<String> {
+    let (http, user_id, event_tx) = {
+        let guard = state().read().await;
+        let http = guard
+            .http
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let user_id = guard
+            .user_id
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+        let event_tx = guard
+            .client
+            .as_ref()
+            .map(|c| c.event_sender());
+        (http, user_id, event_tx)
+    };
+    let bytes = std::fs::read(&file_path)?;
+    let path_obj = std::path::Path::new(&file_path);
+    let resolved_name = file_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            path_obj
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "upload.bin".to_string());
+    let ext = path_obj
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime = infer_mime(&ext).to_string();
+
+    let last_pct = std::sync::Arc::new(std::sync::atomic::AtomicI32::new(-1));
+    let on_progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> = {
+        let last_pct = std::sync::Arc::clone(&last_pct);
+        let cid = client_msg_id.clone();
+        std::sync::Arc::new(move |uploaded, total| {
+            if cid.is_empty() || total == 0 {
+                return;
+            }
+            let pct = ((uploaded.saturating_mul(100)) / total).min(100) as i32;
+            let prev = last_pct.load(std::sync::atomic::Ordering::Relaxed);
+            if pct != prev && (pct >= 100 || pct > prev) {
+                last_pct.store(pct, std::sync::atomic::Ordering::Relaxed);
+                if let Some(tx) = &event_tx {
+                    let _ = tx.send(SdkEvent::UploadProgress {
+                        client_msg_id: cid.clone(),
+                        progress: pct,
+                    });
+                }
+            }
+        })
+    };
+
+    http.upload_file_with_progress(&user_id, &resolved_name, &mime, &bytes, on_progress)
+        .await
 }
 
 #[cfg(test)]
