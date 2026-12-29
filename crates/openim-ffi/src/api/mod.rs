@@ -280,8 +280,8 @@ pub(crate) async fn upload_local_file(
     default_name: &str,
     override_name: Option<&str>,
 ) -> Result<(String, String, i64, String, String)> {
-    let bytes = std::fs::read(file_path)?;
     let path_obj = std::path::Path::new(file_path);
+    let size = std::fs::metadata(path_obj)?.len() as i64;
     let file_name = override_name
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -299,8 +299,10 @@ pub(crate) async fn upload_local_file(
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
     let mime = infer_mime(&ext).to_string();
-    let size = bytes.len() as i64;
-    let url = http.upload_file(user_id, &file_name, &mime, &bytes).await?;
+    let noop: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> = std::sync::Arc::new(|_, _| {});
+    let url = http
+        .upload_file_from_path_with_progress(user_id, path_obj, &file_name, &mime, noop)
+        .await?;
     Ok((url, file_name, size, ext, mime))
 }
 
@@ -530,7 +532,7 @@ pub async fn upload_file_with_progress(
     file_name: Option<String>,
     client_msg_id: String,
 ) -> Result<String> {
-    let (http, user_id, event_tx) = {
+    let (http, user_id, event_tx, db) = {
         let guard = state().read().await;
         let http = guard
             .http
@@ -544,9 +546,9 @@ pub async fn upload_file_with_progress(
             .client
             .as_ref()
             .map(|c| c.event_sender());
-        (http, user_id, event_tx)
+        let db = guard.db.clone();
+        (http, user_id, event_tx, db)
     };
-    let bytes = std::fs::read(&file_path)?;
     let path_obj = std::path::Path::new(&file_path);
     let resolved_name = file_name
         .as_deref()
@@ -589,8 +591,26 @@ pub async fn upload_file_with_progress(
         })
     };
 
-    http.upload_file_with_progress(&user_id, &resolved_name, &mime, &bytes, on_progress)
-        .await
+    let cancel_id = if client_msg_id.is_empty() {
+        None
+    } else {
+        Some(client_msg_id.as_str())
+    };
+    http.upload_file_from_path_resumable_cancellable(
+        &user_id,
+        path_obj,
+        &resolved_name,
+        &mime,
+        db.as_deref(),
+        cancel_id,
+        on_progress,
+    )
+    .await
+}
+
+/// 主动取消正在进行的分片上传（传入对应的 `client_msg_id`）
+pub fn cancel_upload(cancel_id: String) -> bool {
+    openim_core::http::cancel_upload(&cancel_id)
 }
 
 #[cfg(test)]

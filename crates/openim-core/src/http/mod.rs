@@ -9,6 +9,8 @@ mod group;
 mod misc;
 mod object;
 
+pub use object::cancel_upload;
+
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const HTTP_UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);

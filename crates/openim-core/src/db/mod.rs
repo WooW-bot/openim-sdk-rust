@@ -5,7 +5,7 @@ pub mod message;
 use std::sync::Mutex;
 
 use anyhow::Result;
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
 
 /// 本地 SQLite 存储封装（用 Mutex 包装以支持多线程安全访问）
 pub struct LocalDb {
@@ -309,6 +309,94 @@ impl LocalDb {
             let _ = db.cleanup_expired_burn_messages(now_ms);
         }
         Ok(db)
+    }
+
+    /// 读取指定文件哈希的分片上传断点（复用 local_version_sync，零 schema 变更）
+    pub fn get_upload_checkpoint(
+        &self,
+        file_hash: &str,
+    ) -> Result<Option<(String, u64, String, Vec<i32>)>> {
+        let conn = self.lock_conn()?;
+        let row: Option<String> = conn
+            .query_row(
+                "SELECT version_id FROM local_version_sync
+                 WHERE table_name = 'upload_resume' AND entity_id = ?1",
+                params![file_hash],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(raw) = row else {
+            return Ok(None);
+        };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return Ok(None);
+        };
+        let upload_id = v
+            .get("uploadID")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let part_size = v.get("partSize").and_then(|x| x.as_u64()).unwrap_or(0);
+        let obj_name = v
+            .get("objName")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let done_parts = v
+            .get("doneParts")
+            .and_then(|x| x.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|i| i.as_i64().map(|n| n as i32))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if upload_id.is_empty() || part_size == 0 {
+            return Ok(None);
+        }
+        Ok(Some((upload_id, part_size, obj_name, done_parts)))
+    }
+
+    /// 保存指定文件哈希的分片上传断点
+    pub fn save_upload_checkpoint(
+        &self,
+        file_hash: &str,
+        upload_id: &str,
+        part_size: u64,
+        obj_name: &str,
+        done_parts: &[i32],
+    ) -> Result<()> {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        let payload = serde_json::json!({
+            "uploadID": upload_id,
+            "partSize": part_size,
+            "objName": obj_name,
+            "doneParts": done_parts,
+        })
+        .to_string();
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "INSERT INTO local_version_sync (table_name, entity_id, version_id, version)
+             VALUES ('upload_resume', ?1, ?2, ?3)
+             ON CONFLICT(table_name, entity_id)
+             DO UPDATE SET version_id = excluded.version_id, version = excluded.version",
+            params![file_hash, payload, now_ms],
+        )?;
+        Ok(())
+    }
+
+    /// 清理指定文件哈希的分片上传断点
+    pub fn delete_upload_checkpoint(&self, file_hash: &str) -> Result<()> {
+        let conn = self.lock_conn()?;
+        conn.execute(
+            "DELETE FROM local_version_sync
+             WHERE table_name = 'upload_resume' AND entity_id = ?1",
+            params![file_hash],
+        )?;
+        Ok(())
     }
 }
 
@@ -887,5 +975,27 @@ mod tests {
             )
             .unwrap();
         assert_eq!(adv.len(), 1);
+    }
+
+    #[test]
+    fn test_upload_checkpoint_crud() {
+        let db = LocalDb::open(":memory:").unwrap();
+        assert!(db.get_upload_checkpoint("hash_1").unwrap().is_none());
+
+        db.save_upload_checkpoint("hash_1", "uid_a", 5 * 1024 * 1024, "u1/a.mp4", &[1, 2])
+            .unwrap();
+        let cp = db.get_upload_checkpoint("hash_1").unwrap().unwrap();
+        assert_eq!(cp.0, "uid_a");
+        assert_eq!(cp.1, 5 * 1024 * 1024);
+        assert_eq!(cp.2, "u1/a.mp4");
+        assert_eq!(cp.3, vec![1, 2]);
+
+        db.save_upload_checkpoint("hash_1", "uid_a", 5 * 1024 * 1024, "u1/a.mp4", &[1, 2, 3])
+            .unwrap();
+        let cp = db.get_upload_checkpoint("hash_1").unwrap().unwrap();
+        assert_eq!(cp.3, vec![1, 2, 3]);
+
+        db.delete_upload_checkpoint("hash_1").unwrap();
+        assert!(db.get_upload_checkpoint("hash_1").unwrap().is_none());
     }
 }
