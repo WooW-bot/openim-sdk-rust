@@ -131,7 +131,7 @@ pub async fn login_with_token(
                     if let Ok(cids) = db_burn.cleanup_expired_burn_messages_with_cids(now_ms) {
                         for cid in cids {
                             let _ = tx_burn.send(openim_core::ws::SdkEvent::Notification {
-                                content_type: 1300,
+                                content_type: openim_core::message::content_type::CONVERSATION_CHANGE,
                                 detail: serde_json::json!({ "conversationID": cid }).to_string(),
                             });
                         }
