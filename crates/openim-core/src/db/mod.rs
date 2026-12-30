@@ -565,9 +565,14 @@ mod tests {
         let global_hits = db.search_messages(None, "rust", 10).unwrap();
         assert_eq!(global_hits.len(), 2);
 
-        // 删除单条消息
-        db.delete_message("c1", 4).unwrap();
+        // 删除单条消息（通过统一 delete_messages 接口）
+        db.delete_messages("c1", &[4], &[]).unwrap();
         assert!(db.get_message_by_seq("c1", 4).unwrap().is_none());
+        // 批量删除多条消息，验证不影响其余消息
+        db.delete_messages("c1", &[1, 3], &[]).unwrap();
+        assert!(db.get_message_by_seq("c1", 1).unwrap().is_none());
+        assert!(db.get_message_by_seq("c1", 3).unwrap().is_none());
+        assert!(db.get_message_by_seq("c1", 2).unwrap().is_some());
 
         // 清空会话消息
         db.clear_conversation_messages("c1").unwrap();
@@ -962,7 +967,7 @@ mod tests {
         db.insert_sending_message(&failed_a, "u2", "", 1).unwrap();
         db.insert_sending_message(&failed_b, "u2", "", 1).unwrap();
         db.insert_local_message(&failed_a, "u2").unwrap();
-        db.delete_message_by_client_msg_id("si_u1_u2", "cm_fail_a")
+        db.delete_messages("si_u1_u2", &[], &["cm_fail_a".into()])
             .unwrap();
         let remaining_sending = db.list_sending_messages("si_u1_u2").unwrap();
         assert_eq!(remaining_sending.len(), 1);

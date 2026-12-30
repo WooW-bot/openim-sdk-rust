@@ -371,8 +371,12 @@ pub async fn get_history_messages(
     Ok(msgs.into_iter().map(FfiMessage::from).collect())
 }
 
-/// 22. 删除本地及服务端指定消息（仅当前用户视角）
-pub async fn delete_message(conversation_id: String, seq: i64) -> Result<()> {
+/// 22. 批量删除本地及服务端指定消息（单条删除也走此统一接口；仅当前用户视角）
+pub async fn delete_messages(
+    conversation_id: String,
+    seqs: Vec<i64>,
+    client_msg_ids: Vec<String>,
+) -> Result<()> {
     let (http, db, user_id) = {
         let guard = state().read().await;
         let db = guard
@@ -381,20 +385,14 @@ pub async fn delete_message(conversation_id: String, seq: i64) -> Result<()> {
             .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
         (guard.http.clone(), db, guard.user_id.clone())
     };
-    if seq > 0
-        && let (Some(http), Some(user_id)) = (http, user_id) {
-            http.delete_msgs(&user_id, &conversation_id, &[seq]).await?;
-        }
-    db.delete_message(&conversation_id, seq)
-}
-
-/// 22b. 按 client_msg_id 删除本地指定消息（用于 seq == 0 的纯本地/发送失败消息）
-pub async fn delete_message_by_client_msg_id(
-    conversation_id: String,
-    client_msg_id: String,
-) -> Result<()> {
-    let db = get_db().await?;
-    db.delete_message_by_client_msg_id(&conversation_id, &client_msg_id)
+    let positive_seqs: Vec<i64> = seqs.iter().copied().filter(|&s| s > 0).collect();
+    if !positive_seqs.is_empty()
+        && let (Some(http), Some(user_id)) = (http, user_id)
+    {
+        http.delete_msgs(&user_id, &conversation_id, &positive_seqs)
+            .await?;
+    }
+    db.delete_messages(&conversation_id, &seqs, &client_msg_ids)
 }
 
 /// 23. 清空会话消息（同时清空服务端与本地）

@@ -340,35 +340,62 @@ impl LocalDb {
         Ok(updated_ids)
     }
 
-    /// 删除本地指定会话的单条消息，并原子更新会话摘要
-    pub fn delete_message(&self, conversation_id: &str, seq: i64) -> Result<()> {
-        let mut conn = self.lock_conn()?;
-        let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM local_messages WHERE conversation_id = ?1 AND seq = ?2",
-            params![conversation_id, seq],
-        )?;
-        refresh_conversation_latest_tx(&tx, conversation_id)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// 按 client_msg_id 删除本地指定会话的单条消息（同时清理 local_sending_messages 与 local_messages，用于 seq == 0 的纯本地/发送失败消息），并原子更新会话摘要
-    pub fn delete_message_by_client_msg_id(
+    /// 批量删除本地指定会话的消息（支持单条与批量；同时覆盖 seq != 0 的已落库/本地记录消息与 seq == 0 的发送中/失败消息），
+    /// 并原子重算一次会话最新摘要。
+    pub fn delete_messages(
         &self,
         conversation_id: &str,
-        client_msg_id: &str,
+        seqs: &[i64],
+        client_msg_ids: &[String],
     ) -> Result<()> {
+        let nonzero_seqs: Vec<i64> = seqs.iter().copied().filter(|&s| s != 0).collect();
+        let non_empty_ids: Vec<&str> = client_msg_ids
+            .iter()
+            .map(String::as_str)
+            .filter(|id| !id.is_empty())
+            .collect();
+        if nonzero_seqs.is_empty() && non_empty_ids.is_empty() {
+            return Ok(());
+        }
+
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
-        tx.execute(
-            "DELETE FROM local_sending_messages WHERE conversation_id = ?1 AND client_msg_id = ?2",
-            params![conversation_id, client_msg_id],
-        )?;
-        tx.execute(
-            "DELETE FROM local_messages WHERE conversation_id = ?1 AND client_msg_id = ?2",
-            params![conversation_id, client_msg_id],
-        )?;
+
+        if !nonzero_seqs.is_empty() {
+            let placeholders = std::iter::repeat_n("?", nonzero_seqs.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!(
+                "DELETE FROM local_messages WHERE conversation_id = ? AND seq IN ({placeholders})"
+            );
+            let mut args: Vec<SqlValue> = Vec::with_capacity(nonzero_seqs.len() + 1);
+            args.push(SqlValue::Text(conversation_id.to_string()));
+            for seq in &nonzero_seqs {
+                args.push(SqlValue::Integer(*seq));
+            }
+            tx.execute(&sql, params_from_iter(args))?;
+        }
+
+        if !non_empty_ids.is_empty() {
+            let placeholders = std::iter::repeat_n("?", non_empty_ids.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut args: Vec<SqlValue> = Vec::with_capacity(non_empty_ids.len() + 1);
+            args.push(SqlValue::Text(conversation_id.to_string()));
+            for id in &non_empty_ids {
+                args.push(SqlValue::Text((*id).to_string()));
+            }
+            let sending_sql = format!(
+                "DELETE FROM local_sending_messages WHERE conversation_id = ? AND client_msg_id IN ({placeholders})"
+            );
+            tx.execute(&sending_sql, params_from_iter(args.clone()))?;
+
+            let local_sql = format!(
+                "DELETE FROM local_messages WHERE conversation_id = ? AND client_msg_id IN ({placeholders})"
+            );
+            tx.execute(&local_sql, params_from_iter(args))?;
+        }
+
         refresh_conversation_latest_tx(&tx, conversation_id)?;
         tx.commit()?;
         Ok(())
