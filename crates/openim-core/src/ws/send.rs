@@ -60,8 +60,8 @@ impl WsClient {
             options.insert("persistent".to_string(), false);
             options.insert("conversationUpdate".to_string(), false);
             options.insert("unreadCount".to_string(), false);
-            options.insert("senderSync".to_string(), false);
             if ct == content_type::TYPING {
+                options.insert("senderSync".to_string(), false);
                 options.insert("offlinePush".to_string(), false);
             }
         }
