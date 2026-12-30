@@ -341,13 +341,15 @@ impl LocalDb {
     }
 
     /// 批量删除本地指定会话的消息（支持单条与批量；同时覆盖 seq != 0 的已落库/本地记录消息与 seq == 0 的发送中/失败消息），
-    /// 并原子重算一次会话最新摘要。
+    /// 按 500 条分片执行以规避 SQLite 999 变量上限，并原子重算一次会话最新摘要。
     pub fn delete_messages(
         &self,
         conversation_id: &str,
         seqs: &[i64],
         client_msg_ids: &[String],
     ) -> Result<()> {
+        const DELETE_CHUNK_SIZE: usize = 500;
+
         let nonzero_seqs: Vec<i64> = seqs.iter().copied().filter(|&s| s != 0).collect();
         let non_empty_ids: Vec<&str> = client_msg_ids
             .iter()
@@ -361,28 +363,28 @@ impl LocalDb {
         let mut conn = self.lock_conn()?;
         let tx = conn.transaction()?;
 
-        if !nonzero_seqs.is_empty() {
-            let placeholders = std::iter::repeat_n("?", nonzero_seqs.len())
+        for chunk in nonzero_seqs.chunks(DELETE_CHUNK_SIZE) {
+            let placeholders = std::iter::repeat_n("?", chunk.len())
                 .collect::<Vec<_>>()
                 .join(", ");
             let sql = format!(
                 "DELETE FROM local_messages WHERE conversation_id = ? AND seq IN ({placeholders})"
             );
-            let mut args: Vec<SqlValue> = Vec::with_capacity(nonzero_seqs.len() + 1);
+            let mut args: Vec<SqlValue> = Vec::with_capacity(chunk.len() + 1);
             args.push(SqlValue::Text(conversation_id.to_string()));
-            for seq in &nonzero_seqs {
+            for seq in chunk {
                 args.push(SqlValue::Integer(*seq));
             }
             tx.execute(&sql, params_from_iter(args))?;
         }
 
-        if !non_empty_ids.is_empty() {
-            let placeholders = std::iter::repeat_n("?", non_empty_ids.len())
+        for chunk in non_empty_ids.chunks(DELETE_CHUNK_SIZE) {
+            let placeholders = std::iter::repeat_n("?", chunk.len())
                 .collect::<Vec<_>>()
                 .join(", ");
-            let mut args: Vec<SqlValue> = Vec::with_capacity(non_empty_ids.len() + 1);
+            let mut args: Vec<SqlValue> = Vec::with_capacity(chunk.len() + 1);
             args.push(SqlValue::Text(conversation_id.to_string()));
-            for id in &non_empty_ids {
+            for id in chunk {
                 args.push(SqlValue::Text((*id).to_string()));
             }
             let sending_sql = format!(
