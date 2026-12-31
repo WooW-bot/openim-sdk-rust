@@ -3,16 +3,29 @@ use super::types::{FfiBlackInfo, FfiFriend, FfiFriendApplication, stored_friend_
 use super::{get_db, get_http_and_user};
 
 pub async fn get_friend_list() -> Result<Vec<FfiFriend>> {
-    let (http, user_id) = get_http_and_user().await?;
-    let friends = http.get_friend_list(&user_id).await?;
-    Ok(friends
+    if let Ok((http, user_id)) = get_http_and_user().await {
+        match http.get_friend_list(&user_id).await {
+            Ok(friends) => {
+                return Ok(friends
+                    .into_iter()
+                    .map(|f| FfiFriend {
+                        user_id: f.friend_user.user_id,
+                        nickname: f.friend_user.nickname,
+                        face_url: f.friend_user.face_url,
+                        remark: f.remark,
+                    })
+                    .collect());
+            }
+            Err(e) => {
+                eprintln!("[openim_ffi] get_friend_list remote failed, falling back to local db: {e}");
+            }
+        }
+    }
+    let db = get_db().await?;
+    Ok(db
+        .list_friends()?
         .into_iter()
-        .map(|f| FfiFriend {
-            user_id: f.friend_user.user_id,
-            nickname: f.friend_user.nickname,
-            face_url: f.friend_user.face_url,
-            remark: f.remark,
-        })
+        .map(stored_friend_to_ffi)
         .collect())
 }
 

@@ -309,7 +309,19 @@ pub(super) async fn dial_ws(
     let start = Instant::now();
     let (ws_stream, resp) = timeout(WS_CONNECT_TIMEOUT, connect_async(url))
         .await
-        .map_err(|_| anyhow::anyhow!("ws connect timeout after {:?}", WS_CONNECT_TIMEOUT))??;
+        .map_err(|_| anyhow::anyhow!("ws connect timeout after {:?}", WS_CONNECT_TIMEOUT))?
+        .map_err(|e| match e {
+            tokio_tungstenite::tungstenite::Error::Http(http_resp) => {
+                let status = http_resp.status();
+                let body = http_resp
+                    .body()
+                    .as_deref()
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .unwrap_or_default();
+                anyhow::anyhow!("{}", format_ws_http_error(status.as_u16(), &body))
+            }
+            other => anyhow::Error::from(other),
+        })?;
     log::info!(
         "{label}! HTTP status: {} (sdkType={}, cost={}ms)",
         resp.status(),
@@ -317,6 +329,34 @@ pub(super) async fn dial_ws(
         start.elapsed().as_millis()
     );
     Ok(ws_stream.split())
+}
+
+/// 将 OpenIM WS 握手失败时的 JSON 业务错误体统一格式化为
+/// `code=<errCode>, msg=<errMsg>`，与 HTTP API 保持一致供上层解析。
+fn format_ws_http_error(http_status: u16, body: &str) -> String {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body)
+        && let Some(code) = val.get("errCode").and_then(|v| v.as_i64())
+        && code != 0
+    {
+        let err_msg = val
+            .get("errMsg")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let err_dlt = val
+            .get("errDlt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let msg = match (err_msg.is_empty(), err_dlt.is_empty()) {
+            (false, false) => format!("{err_msg}: {err_dlt}"),
+            (false, true) => err_msg.to_string(),
+            (true, false) => err_dlt.to_string(),
+            (true, true) => format!("HTTP {http_status}"),
+        };
+        return format!("ws handshake failed: code={code}, msg={msg}");
+    }
+    format!("ws handshake failed (HTTP {http_status}): {body}")
 }
 
 async fn close_ws_gracefully(write: &mut WsSink) {
@@ -396,6 +436,27 @@ mod tests {
             backoff: Duration::from_secs(30),
         };
         (ctx, tx, shutdown_tx, reconnect_notify)
+    }
+
+    #[test]
+    fn format_ws_http_error_extracts_openim_code_and_msg() {
+        let s = format_ws_http_error(
+            200,
+            r#"{"errCode":1503,"errMsg":"TokenMalformedError","errDlt":""}"#,
+        );
+        assert_eq!(s, "ws handshake failed: code=1503, msg=TokenMalformedError");
+
+        let s2 = format_ws_http_error(
+            200,
+            r#"{"errCode":500,"errMsg":"ServerInternalError","errDlt":"invalid syntax"}"#,
+        );
+        assert_eq!(
+            s2,
+            "ws handshake failed: code=500, msg=ServerInternalError: invalid syntax"
+        );
+
+        let s3 = format_ws_http_error(502, "bad gateway");
+        assert_eq!(s3, "ws handshake failed (HTTP 502): bad gateway");
     }
 
     #[tokio::test]

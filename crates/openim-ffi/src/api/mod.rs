@@ -78,25 +78,35 @@ pub async fn login_with_token(
         guard.login_status = LoginStatus::Logging;
     }
 
-    let res: Result<(OpenimHttpClient, Arc<LocalDb>, WsClient)> = async {
-        let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
-        let db = Arc::new(LocalDb::open(&db_path)?);
-        let client = connect_with_http(
-            &ws_addr,
-            &user_id,
-            &token,
-            platform,
-            Arc::clone(&db),
-            Some(http.clone()),
-        )
-        .await?;
-        Ok((http, db, client))
+    // Open local SQLite first (offline-first, matching WeChat): even if the
+    // remote handshake fails (offline / server 500), cached conversations,
+    // messages, and contacts remain readable immediately.
+    let db = Arc::new(LocalDb::open(&db_path)?);
+    let http = OpenimHttpClient::new(&api_addr, Some(token.clone()))?;
+    {
+        let mut guard = state().write().await;
+        guard.db = Some(Arc::clone(&db));
+        guard.http = Some(http.clone());
+        guard.user_id = Some(user_id.clone());
+        guard.api_addr = Some(api_addr.clone());
+        guard.ws_addr = Some(ws_addr.clone());
+        guard.db_path = Some(db_path.clone());
+        guard.platform_id = platform_id;
     }
+
+    let res: Result<WsClient> = connect_with_http(
+        &ws_addr,
+        &user_id,
+        &token,
+        platform,
+        Arc::clone(&db),
+        Some(http.clone()),
+    )
     .await;
 
     let mut guard = state().write().await;
     match res {
-        Ok((http, db, client)) => {
+        Ok(client) => {
             let http = http.with_event_tx(client.event_sender());
             let http_warm = http.clone();
             let db_warm = Arc::clone(&db);

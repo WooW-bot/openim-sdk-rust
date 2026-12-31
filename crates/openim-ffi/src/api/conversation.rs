@@ -5,19 +5,22 @@ use openim_core::http::{GroupProfile, OpenimHttpClient, UserProfile};
 use openim_core::message::session_type;
 use openim_core::ws::sync_conversations_cache;
 use super::types::{FfiConvRecvOpt, FfiConversation};
-use super::{get_client, get_db, get_http_and_user, state};
+use super::{get_db, get_http_and_user, state};
 
 pub async fn list_conversations() -> Result<Vec<FfiConversation>> {
-    let client = get_client().await?;
-    let (db, http) = {
+    let (client, db, http) = {
         let guard = state().read().await;
         let db = guard
             .db
             .clone()
             .ok_or_else(|| anyhow::anyhow!("db not initialized"))?;
-        (db, guard.http.clone())
+        (guard.client.clone(), db, guard.http.clone())
     };
-    client.sync_messages().await?;
+    if let Some(client) = client {
+        if let Err(e) = client.sync_messages().await {
+            eprintln!("[openim_ffi] list_conversations sync_messages failed, falling back to local db: {e}");
+        }
+    }
     let list = db.list_conversations()?;
 
     let mut result: Vec<FfiConversation> = list.into_iter().map(FfiConversation::from).collect();
